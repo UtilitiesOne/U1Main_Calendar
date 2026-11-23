@@ -1439,7 +1439,7 @@ const BRAND_CONFIG = {
   },
   window: {
     anchorDate: new Date(2026, 5, 1), // Mon 1 Jun 2026
-    days: 183 // through Sun 30 Nov 2026 (extended from 90, review 2026-06-10)
+    days: 214 // through Thu 31 Dec 2026 (extended from 183 to year end, Alex 2026-11-23; from 90, review 2026-06-10)
   },
   storageKey: 'u1-calendar-state-v6',
   units: [
@@ -1450,7 +1450,7 @@ const BRAND_CONFIG = {
     { id: 'renewable',   name: 'Renewable',      abbr: 'RN',  tier: 'aspirational' },
     { id: 'datacenters', name: 'Data Centers',   abbr: 'DC',  tier: 'aspirational' },
     { id: 'fulfillment', name: 'Fulfillment',    abbr: 'FF',  tier: 'backbone' },
-    { id: 'consulting',  name: 'Consulting',     abbr: 'CN',  tier: 'skeleton' }
+    { id: 'consulting',  name: 'Engineering',    abbr: 'EN',  tier: 'skeleton' } // was Consulting; renamed in place 2026-11-23, id kept as the LinkedIn page kept its URL
   ],
   themes: [
     { id: 't1', num: 1, name: 'Project Delivery',                       behavior: 'triggered', scope: 'divisional', tagline: 'Built to Hold.',                  trustLine: '', u1Way: true  },
@@ -1558,7 +1558,7 @@ const LANES = [
   { id: 'renewable',    name: 'Renewable',      color: '#47B014', tag: '#Renewable' },
   { id: 'datacenters',  name: 'Data Centers',   color: '#A33B2B', tag: '#DataCenters' },
   { id: 'fulfillment',  name: 'Fulfillment',    color: '#F09A6A', tag: '#Fulfillment' },
-  { id: 'consulting',   name: 'Consulting',     color: '#8A2E1C', tag: '#Consulting' }
+  { id: 'consulting',   name: 'Engineering',    color: '#8A2E1C', tag: '#UtilitiesOneEngineering' } // was Consulting (2026-11-23); colour kept until Engineering has its own mark
 ];
 const DIVISION_LANES = LANES.filter(l => l.id !== 'parent');
 function laneById(id) { return LANES.find(l => l.id === id) || LANES[0]; }
@@ -2573,7 +2573,7 @@ function openDetailPanel(slot) {
 
     <div class="section">
       <div class="sec-title">Hashtag taxonomy</div>
-      <div class="sec-content" style="font-size:12px; line-height:1.6;">${isCultureTheme(slot.themeId) ? `<div style="color:var(--mute); margin-bottom:6px;">A holiday or culture post is tagged for the moment, not for the portfolio. No brand line, no division, no count to reach.</div><div style="margin:4px 0;"><strong>Parent</strong> (always on): #UtilitiesOne</div><div style="margin:4px 0;"><strong>The moment</strong>: the day, the event or the occasion, named in its own words.</div>` : `<div style="color:var(--mute); margin-bottom:6px;">Pick about 3 to 5 per post: parent (always) + one brand-line tag matching the visual tagline + one division + an optional work-type or geography tag. Tags carry the brand voice; strip from the tag anything stripped from the body.</div><div style="margin:4px 0;"><strong>Parent</strong> (always on): #UtilitiesOne</div><div style="margin:4px 0;"><strong>Brand line</strong> (match the visual tagline): #OneCompanyEveryUtility &middot; #BuiltToHold &middot; #FromPaperToField &middot; #OneWay</div><div style="margin:4px 0;"><strong>Signature / ethos</strong> (rides any post): #Overdeliver &middot; #SelfPerform</div><div style="margin:4px 0;"><strong>Division</strong> (the post's specialty): #PowerDelivery &middot; #Wireline &middot; #Wireless &middot; #Water &middot; #Renewable &middot; #DataCenters &middot; #Fulfillment &middot; #Consulting</div><div style="margin:4px 0;"><strong>Work type</strong> (1 to 2 that fit): #GridModernization &middot; #FiberDeployment &middot; #CleanEnergy &middot; #WaterInfrastructure &middot; #DataCenterPower &middot; #GridHardening &middot; #5GDensification</div><div style="margin:4px 0;"><strong>Geography</strong> (optional): a state or metro tag matching the real project location.</div>`}</div>
+      <div class="sec-content" style="font-size:12px; line-height:1.6;">${isCultureTheme(slot.themeId) ? `<div style="color:var(--mute); margin-bottom:6px;">A holiday or culture post is tagged for the moment, not for the portfolio. No brand line, no division, no count to reach.</div><div style="margin:4px 0;"><strong>Parent</strong> (always on): #UtilitiesOne</div><div style="margin:4px 0;"><strong>The moment</strong>: the day, the event or the occasion, named in its own words.</div>` : `<div style="color:var(--mute); margin-bottom:6px;">Pick about 3 to 5 per post: parent (always) + one brand-line tag matching the visual tagline + one division + an optional work-type or geography tag. Tags carry the brand voice; strip from the tag anything stripped from the body.</div><div style="margin:4px 0;"><strong>Parent</strong> (always on): #UtilitiesOne</div><div style="margin:4px 0;"><strong>Brand line</strong> (match the visual tagline): #OneCompanyEveryUtility &middot; #BuiltToHold &middot; #FromPaperToField &middot; #OneWay</div><div style="margin:4px 0;"><strong>Signature / ethos</strong> (rides any post): #Overdeliver &middot; #SelfPerform</div><div style="margin:4px 0;"><strong>Division</strong> (the post's specialty): #PowerDelivery &middot; #Wireline &middot; #Wireless &middot; #Water &middot; #Renewable &middot; #DataCenters &middot; #Fulfillment &middot; #UtilitiesOneEngineering</div><div style="margin:4px 0;"><strong>Work type</strong> (1 to 2 that fit): #GridModernization &middot; #FiberDeployment &middot; #CleanEnergy &middot; #WaterInfrastructure &middot; #DataCenterPower &middot; #GridHardening &middot; #5GDensification</div><div style="margin:4px 0;"><strong>Geography</strong> (optional): a state or metro tag matching the real project location.</div>`}</div>
     </div>
   `;
 
@@ -2988,7 +2988,7 @@ const MODAL_NOTE_EXAMPLES = {
     water:       'Phase 2 LCRR: Discovery completed on the next batch of homes',
     renewable:   'Utility tie-in coordinated across local utilities on a solar project',
     datacenters: 'Power infrastructure commissioning on a hyperscale build',
-    consulting:  'Advisory engagement frame-of-reference delivered',
+    consulting:  'Fiber network design package delivered construction-ready on an FTTH phase',
     '':          'Pick a division to see a relevant Project Delivery example'
   },
   t2: { // Career Arc (triggered, mature only)
@@ -3006,7 +3006,7 @@ const MODAL_NOTE_EXAMPLES = {
     renewable:   'Utility-scale solar array commissioned ahead of tie-in deadline',
     datacenters: 'Hyperscale cooling cutover completed with zero downtime',
     fulfillment: 'Multi-region logistics surge supporting a sister-division storm response',
-    consulting:  'Cross-discipline advisory closed inside the engagement window',
+    consulting:  'Field survey and redesign turned around so the crew kept its start date',
     '':          'Pick a division to see a relevant U1 Way On Site example'
   },
   // T4 RETIRED 2026-06-08 (brand-voice review): anchored on retired lineup line #3. Modal note examples removed.
@@ -3018,7 +3018,7 @@ const MODAL_NOTE_EXAMPLES = {
     renewable:   'Mandate-to-field: IRA allocation moving from contract to commissioned array',
     datacenters: 'Mandate-to-field: hyperscale contract moving from groundbreak to live power',
     fulfillment: 'Mandate-to-field: multi-trade coordination from program approval to delivery',
-    consulting:  'Mandate-to-field: advisory engagement from frame-of-reference to action plan',
+    consulting:  'Mandate-to-field: engineering from initial planning to construction-ready design',
     '':          'Mandate-to-field framing: paper milestone to delivered work'
   },
   t6: { // One Company, Every Utility (scheduled, cross-portfolio): BODY ACTIVATION REQUIRED. Open to all 8 specialties in the brand-voice review.
@@ -3029,7 +3029,7 @@ const MODAL_NOTE_EXAMPLES = {
     renewable:   'Renewable (EV charging, solar, storage) work; body activates "the utility of a charging site to a driver" or "the usefulness of solar plus storage"',
     datacenters: 'Data Centers work (Amazon per logo wall); body activates "the utility of a data center campus to the region around it"',
     fulfillment: 'Fulfillment / multi-trade coordination; body activates "the utility of a clean install on day one"',
-    consulting:  'Consulting (engineering, permitting, staffing) work; body activates "the utility of a permit pack that goes through clean"',
+    consulting:  'Engineering (design, permitting, technical support) work; body activates "the utility of a permit pack that goes through clean"',
     '':          'Cross-portfolio post · body MUST activate "utility / useful / usefulness / the use of" in older usefulness sense before tagline lands. See the Utility Guidance. Visual tag stays on every post; body does the meaning-carrying work. Downstream surfaces (OG previews, reshares) inherit context from primary publish.'
   },
   t7: { // U1 Culture (triggered, company-wide)
@@ -4878,9 +4878,9 @@ initFirebaseSync();
 </script>
 
 <script src="u1_baseline.js?v=4.2"></script>
-<script src="u1_gate.js?v=5.6"></script>
+<script src="u1_gate.js?v=5.7"></script>
 <script src="u1_scope.js?v=5.1"></script>
-<script src="u1_review_ui.js?v=5.6"></script>
+<script src="u1_review_ui.js?v=5.7"></script>
 <script src="u1_review_panel.js?v=4.4"></script>
 
 </body>

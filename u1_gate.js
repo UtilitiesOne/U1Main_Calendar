@@ -11,7 +11,9 @@
     brandLine: ['#OneCompanyEveryUtility', '#BuiltToHold', '#FromPaperToField', '#OneWay', '#HardWorkIsTheRise'],
     ethos: ['#Overdeliver', '#SelfPerform'],
     division: ['#PowerDelivery', '#Wireline', '#Wireless', '#Water', '#Renewable',
-               '#DataCenters', '#Fulfillment', '#Consulting'],
+               '#DataCenters', '#Fulfillment', '#UtilitiesOneEngineering'],
+    // Engineering was Consulting until 2026-11-23, renamed in place as its LinkedIn page was.
+    // #Engineering is a banned generic (below), so the division tag is the page's full name.
     workType: ['#GridModernization', '#FiberDeployment', '#CleanEnergy', '#WaterInfrastructure',
                '#DataCenterPower', '#GridHardening', '#5GDensification']
   };
@@ -303,9 +305,11 @@
       if (post.laneTag && !tags.some(function (t) {
         return eqi(t, post.laneTag) || eqi(t, '#UtilitiesOne' + post.laneTag.slice(1));
       })) {
+        // A lane whose tag is already the #UtilitiesOne form has no second form to offer.
+        var longForm = /^#UtilitiesOne/i.test(post.laneTag) ? '' : ' (or #UtilitiesOne' + post.laneTag.slice(1) + ')';
         out.push(item('BLOCK', 'Division tag missing',
           'A ' + (post.laneName || 'division') + ' lane post carries its own division tag.',
-          'Add ' + post.laneTag + ' (or #UtilitiesOne' + post.laneTag.slice(1) + ').'));
+          'Add ' + post.laneTag + longForm + '.'));
       }
       var lineTags = tags.filter(function (t) { return inListI(t, TAX.brandLine); });
       if (lineTags.length) {
@@ -400,7 +404,7 @@
           'Add ' + wantTag + ' if it fits the 3-to-5 set; the declared line and body activation are what bind.'));
       }
       // Option: allow the parent-plus-division pattern, e.g. #UtilitiesOneWireless.
-      var DIV_BRAND = /^#UtilitiesOne(PowerDelivery|Wireline|Wireless|Water|Renewables?|DataCenters|Fulfillment|Consulting|Group)$/i;
+      var DIV_BRAND = /^#UtilitiesOne(PowerDelivery|Wireline|Wireless|Water|Renewables?|DataCenters|Fulfillment|Engineering|Group)$/i;
       var offTax = isHR ? [] : tags.filter(function (t) {
         if (inListI(t, ALL_TAGS) || inListI(t, BANNED_TAGS)) return false;
         if (root.U1GateOptions && root.U1GateOptions.allowDivisionBrandTags && DIV_BRAND.test(t)) return false;
@@ -463,7 +467,7 @@
   // uses this to tell someone their list came from an older rulebook rather
   // than leaving them staring at findings the gate no longer produces
   // (caught 2026-08-25: rules changed under a stored, unrefreshed review).
-  var RULES_VERSION = '2026-10-25';
+  var RULES_VERSION = '2026-11-23';
 
   root.U1Gate = { checkPost: checkPost, verdict: verdict, RULES_VERSION: RULES_VERSION,
                   SIGNATURE: SIGNATURE, TAX: TAX, BANNED_TAGS: BANNED_TAGS };

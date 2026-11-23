@@ -161,12 +161,17 @@
         var known = (BASELINE.keys || {})[window.U1Scope.laneKey(c.laneId, obj.id)];
         var laneScope = known === undefined ? 'enforce'
                       : known === window.U1Scope.laneFingerprint(obj) ? 'silent' : 'advise';
+        // Name and tag come from the app's LANES table, as on the submit path above. Building
+        // the tag from the id only worked while every id spelled its tag; the Engineering lane
+        // keeps the id 'consulting' (renamed in place 2026-11-23) and its tag is #UtilitiesOneEngineering.
+        var laneDef = ((typeof LANES !== 'undefined') ? LANES : []).filter(function (l) { return l.id === c.laneId; })[0]
+                      || { name: c.laneId, tag: '#' + c.laneId };
         items = laneScope === 'silent' ? [] : window.U1Gate.checkPost({
-          date: obj.date, themeId: '', themeName: c.laneId + ' lane',
+          date: obj.date, themeId: '', themeName: laneDef.name + ' lane',
           tagline: obj.tagline || '', bodyActivationRequired: false,
           text: obj.note, trustLine: obj.trustLine,
           image: obj.image, imageMeta: obj.imageMeta,
-          laneId: c.laneId, laneName: c.laneId, laneTag: '#' + c.laneId
+          laneId: c.laneId, laneName: laneDef.name, laneTag: laneDef.tag
         });
         items = window.U1Scope.applyScope(items, laneScope);
       } else {

@@ -4532,6 +4532,16 @@ function renderProposalList() {
     } else {
       status = 'in progress (not submitted)';
     }
+    // A block stamped by an older rulebook is not a current block (2026-12-02).
+    // The label says so for the moment it takes the gate to judge the draft
+    // again, and the call below is what makes that happen: it re-checks any
+    // draft whose saved verdict is older than the rules this page runs, saves
+    // the result, and this list renders again from the new stamp.
+    if (!ready && d.l1 === 'blocked' && window.U1GateUI && window.U1GateUI.verdictIsOlder
+        && window.U1GateUI.verdictIsOlder(d.l1Rules)) {
+      status = 'checked under an older rulebook, checking again';
+    }
+    if (window.U1GateUI && window.U1GateUI.refreshVerdict) window.U1GateUI.refreshVerdict(doc.id, d);
     var row = document.createElement('div');
     var blockedRow = (!ready && d.l1 === 'blocked');
     row.style.cssText = 'border:1px solid var(--rule); border-radius:6px; padding:8px; margin-bottom:6px;' + (ready || blockedRow ? '' : ' opacity:0.6;');
@@ -4880,8 +4890,8 @@ initFirebaseSync();
 <script src="u1_baseline.js?v=4.2"></script>
 <script src="u1_gate.js?v=5.8"></script>
 <script src="u1_scope.js?v=5.1"></script>
-<script src="u1_review_ui.js?v=5.8"></script>
-<script src="u1_review_panel.js?v=4.4"></script>
+<script src="u1_review_ui.js?v=5.9"></script>
+<script src="u1_review_panel.js?v=4.5"></script>
 
 </body>
 </html>

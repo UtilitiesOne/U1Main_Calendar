@@ -79,6 +79,9 @@ jobs:
       - name: Failures a person can see
         run: node silent_failure_test.mjs
 
+      - name: A saved verdict follows the rulebook
+        run: node verdict_refresh_test.mjs
+
       - name: Access model, structural tier
         run: node access_model_test.mjs
 

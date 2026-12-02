@@ -71,7 +71,10 @@ const v = Gate.verdict(empty);
 t('an empty post cannot submit', v.canSubmit === false && v.blocks === 1);
 
 // --- 6. the review-write fix is wired ----------------------------------------
-t('writeReviewFor exists (review can be addressed to another user)', /function writeReviewFor\(uid, email, res\)/.test(uiSrc));
+// The writer took a fourth, optional argument on 2026-12-02 (ticks to carry, the read flag, quiet
+// failure) for the verdict refresh. What this case holds is unchanged: uid and email come first, so
+// a review can still be addressed to somebody other than whoever is signed in.
+t('writeReviewFor exists (review can be addressed to another user)', /function writeReviewFor\(uid, email, res(, carry)?\)/.test(uiSrc));
 t('writeReviewFor writes to the passed uid, not fb.user', /doc\('auto_' \+ uid\)/.test(uiSrc));
 t('writeHeldReview exists', /function writeHeldReview\(uid, email, held\)/.test(uiSrc));
 // Ordering assertion, deliberately not distance-based: the block between these

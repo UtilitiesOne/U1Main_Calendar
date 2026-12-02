@@ -7,8 +7,8 @@
 
   var STATE = { reviews: [], open: false, unsub: null, status: 'starting', error: null,
                 lastUpdate: 0, retryDelay: 0, retryTimer: null,
-                proposals: {}, punsub: null };
-  var PANEL_VERSION = "4.4";
+                proposals: {}, punsub: null, drafts: {}, draftsLoaded: false };
+  var PANEL_VERSION = "4.5";
 
   // The app declares `let fb = {...}` at script top level. A top-level `let` is a global
   // LEXICAL binding, not a property of window, so `window.fb` is undefined forever and
@@ -45,6 +45,7 @@
     '.u1rp-WARN{background:#eef2f7;color:#5a6472}',
     '.u1rp-ok{background:#eef7f1;border:1px solid #cfe6d8;color:#1f6b45;border-radius:5px;',
       'padding:8px 10px;font-size:12px;line-height:1.45;margin:2px 0 4px}',
+    '.u1rp-old{opacity:.45}',
     '.u1rp-stale{background:#fff8e6;border:1px solid #f0d79a;color:#7a5a10;border-radius:5px;',
       'padding:7px 9px;font-size:11.5px;line-height:1.45;margin:2px 0 9px}',
     '.u1rp-empty{color:#8a9099;font-size:13px;padding:24px 0;text-align:center}',
@@ -95,6 +96,37 @@
     return !!(cur && reviewRulesVersion && reviewRulesVersion !== cur);
   }
 
+  /* Which way the rulebook moved, and what to tell the reader (2026-12-02).
+     The note used to say "submit again for a current list" under a list still
+     printed as live blocks. That was wrong twice over: the owner cannot submit
+     for an editor, and since this date the page re-checks an old list by
+     itself. A list from a NEWER rulebook than the page means the page is the
+     stale one, and the only useful thing to say is reload.
+     Returns -1 (list older), 1 (list newer), 0 (same or cannot tell). */
+  function rulesOrder(reviewRulesVersion) {
+    var cur = '';
+    try { cur = (window.U1Gate || {}).RULES_VERSION || ''; } catch (e) {}
+    if (!cur || !reviewRulesVersion || reviewRulesVersion === cur) return 0;
+    return String(reviewRulesVersion) < String(cur) ? -1 : 1;
+  }
+  function oldBookNote(reviewer, order, hasDraft, draftsLoaded) {
+    if (order > 0) {
+      return 'This list was checked under a newer version of the brand rules than this page is running. ' +
+             'Reload the page (Ctrl+F5) to see it as it stands.';
+    }
+    if (reviewer !== 'auto') {
+      return 'The brand rules changed after this review was written, so some items may no longer apply.';
+    }
+    if (!draftsLoaded) {
+      return 'This list was checked under an older version of the brand rules. Checking whether it still applies.';
+    }
+    return hasDraft
+      ? 'This list was checked under an older version of the brand rules. It is being checked again against ' +
+        'the current rules and will update here by itself. Until it does, nothing below is a current block.'
+      : 'This list was checked under an older version of the brand rules, and the draft it describes is no ' +
+        'longer there. Nothing below is holding a post.';
+  }
+
   function isStale(reviewAt, proposalUpdatedAt, toleranceSec) {
     var ra = reviewAt && reviewAt.seconds;
     var pa = proposalUpdatedAt && proposalUpdatedAt.seconds;
@@ -113,12 +145,22 @@
     var fail = function (e) { console.warn('proposals listener:', e.message); };
     if (F.isOwner) {
       STATE.punsub = db.collection('proposals').onSnapshot(function (snap) {
-        snap.docs.forEach(function (d) { STATE.proposals[d.id] = (d.data() || {}).updatedAt || null; });
+        // Rebuilt, not added to: a draft that was published or discarded must
+        // stop counting as a draft, or its old list keeps being described as
+        // one that is about to be re-checked.
+        STATE.proposals = {}; STATE.drafts = {};
+        snap.docs.forEach(function (d) {
+          STATE.proposals[d.id] = (d.data() || {}).updatedAt || null;
+          STATE.drafts[d.id] = true;
+        });
+        STATE.draftsLoaded = true;
         if (STATE.open) render();
       }, fail);
     } else {
       STATE.punsub = db.collection('proposals').doc(F.user.uid).onSnapshot(function (d) {
         STATE.proposals[F.user.uid] = d.exists ? ((d.data() || {}).updatedAt || null) : null;
+        STATE.drafts = {}; if (d.exists) STATE.drafts[F.user.uid] = true;
+        STATE.draftsLoaded = true;
         if (STATE.open) render();
       }, fail);
     }
@@ -155,9 +197,14 @@
         (when(r.at) ? ' &middot; ' + esc(when(r.at)) : '') +
         (r.toEmail && window.__u1rpOwner ? ' &middot; ' + esc(r.toEmail) : '') + '</div>';
       var staleNote = '';
+      var order = rulesOrder(r.rulesVersion);
+      // An automatic check from an older rulebook is not a current verdict, so
+      // it is not printed as one: the note says what is happening and the items
+      // under it are dimmed until the re-check replaces them.
+      var dim = (order < 0 && r.reviewer === 'auto');
       if (rulesMoved(r.rulesVersion)) {
-        staleNote += '<div class="u1rp-stale">The brand rules changed after this check ran, ' +
-          'so these items may no longer apply. Submit again for a current list.</div>';
+        staleNote += '<div class="u1rp-stale">' +
+          esc(oldBookNote(r.reviewer, order, !!STATE.drafts[r.toUid], STATE.draftsLoaded)) + '</div>';
       }
       if (isStale(r.at, STATE.proposals[r.toUid])) {
         staleNote += '<div class="u1rp-stale">' + (r.toUid === myUid
@@ -180,7 +227,8 @@
         return '<div class="u1rp-post">' + esc(g.date) + ' &middot; ' + esc(g.theme) +
                (g.legacy ? ' (pre-dates the gate)' : '') + '</div>' + fs;
       }).join('');
-      return '<div class="u1rp-rev">' + head + staleNote + groups + '</div>';
+      return '<div class="u1rp-rev">' + head + staleNote +
+        (dim ? '<div class="u1rp-old">' + groups + '</div>' : groups) + '</div>';
     }).join('') +
       '<p style="font-size:10.5px;color:#8a9099;text-align:center;padding:10px 0 2px;">' +
       esc(STATE.status) +
@@ -323,7 +371,7 @@
 
   var ROOT = (typeof window !== 'undefined') ? window : globalThis;
   ROOT.U1ReviewPanel = { toggle: toggle, render: render, state: STATE, badge: badge,
-    isStale: isStale,
+    isStale: isStale, rulesOrder: rulesOrder, oldBookNote: oldBookNote,
     load: function (rs) { STATE.reviews = rs; badge(); if (STATE.open) render(); } };
 
   // Node loads this file for the pure helpers only; everything below needs a DOM.

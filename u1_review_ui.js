@@ -349,7 +349,12 @@
      judges an editor's changes and stamps l1 on THEIR proposal, so the reasons
      belong in THEIR panel. Writing to fb.user here would file the owner's
      verdict about somebody else's work under the owner's own name. */
-  function writeReviewFor(uid, email, res) {
+  /* carry (2026-12-02), all optional and all absent on a submit:
+       done  - keys of findings already ticked, so a re-check keeps them ticked
+       read  - keep the list marked read when nothing in it changed
+       quiet - a background re-check that fails logs and stops; it does not put
+               a notice in front of someone who did nothing */
+  function writeReviewFor(uid, email, res, carry) {
     try {
       if (typeof FIREBASE_ON === 'undefined' || !FIREBASE_ON || !uid) return;
       firebase.firestore().collection('reviews').doc('auto_' + uid).set({
@@ -363,14 +368,16 @@
           return { date: g.date, theme: g.theme, legacy: !!g.legacy,
                    findings: g.items.map(function (i) {
                      return { level: i.level, rule: i.rule, why: i.why,
-                              change: i.change, quote: i.quote || '', done: false };
+                              change: i.change, quote: i.quote || '',
+                              done: !!(carry && carry.done && carry.done[g.date + '|' + g.theme + '|' + i.rule]) };
                    }) };
         }),
         rulesVersion: (window.U1Gate && window.U1Gate.RULES_VERSION) || '',
         at: firebase.firestore.FieldValue.serverTimestamp(),
-        read: false
+        read: !!(carry && carry.read)
       }).catch(function (e) {
         console.warn('review write skipped:', e.message);
+        if (carry && carry.quiet) return;
         notice('Your feedback list could not be saved to the server (' + e.message + '). The submission itself is not affected, but Review Feedback may show an older list. Tell Alex.');
       });
     } catch (e) { console.warn('review write error', e); }
@@ -409,6 +416,231 @@
       })
     });
   }
+
+  /* ---- A verdict belongs to the rulebook that produced it (2026-12-02) ----
+
+     The findings list and the l1 stamp are saved when the gate runs and read
+     back later, and nothing refreshed them when the rules changed. On 2 December
+     the ban on #Engineering was lifted and deployed, and the panel went on
+     showing "BLOCK Banned tag" on the very post it had been lifted for, because
+     the list on screen was the one saved 35 minutes before the deploy. Reloading
+     could not help: a reload reads the same saved list again. The owner was told
+     the rule was fixed while his screen said the opposite.
+
+     That was the fourth time this list disagreed with the gate (24 August,
+     28 August, the l1Rules stamp of 16 October that nothing read, and this), and
+     each earlier fix added one more moment at which the list is footnoted or
+     rewritten. This closes the class instead. Whoever opens the page re-judges
+     any draft whose saved verdict is older than the rulebook the page is
+     running, and saves the result, so a rule change reaches every saved verdict
+     without anyone resubmitting.
+
+     Two properties keep it from doing harm. A verdict only ever moves FORWARD:
+     a tab still running an older rulebook never overwrites a newer one, so two
+     tabs on different versions cannot rewrite each other in turns. And the draft
+     is judged exactly as a publish would judge it, merged onto live and change
+     by change, so the list says what would happen if the owner published now.
+
+     Rulebook versions are dates written YYYY-MM-DD, which sort as text. A
+     version that does not sort after its predecessor breaks this ordering. */
+  function rulesOlder(stored, current) {
+    return !!(stored && current && String(stored) < String(current));
+  }
+  function rulesNewer(stored, current) {
+    return !!(stored && current && String(stored) > String(current));
+  }
+  function findingKey(date, theme, rule) {
+    return String(date) + '|' + String(theme) + '|' + String(rule);
+  }
+
+  // Ticks are somebody's work. A finding that still stands after the re-check
+  // keeps its tick; a finding that is new starts open.
+  function doneKeysOf(reviewDoc) {
+    var m = {};
+    ((reviewDoc && reviewDoc.items) || []).forEach(function (g) {
+      (g.findings || []).forEach(function (f) { if (f.done) m[findingKey(g.date, g.theme, f.rule)] = true; });
+    });
+    return m;
+  }
+  function keysOfDoc(reviewDoc) {
+    var out = [];
+    ((reviewDoc && reviewDoc.items) || []).forEach(function (g) {
+      (g.findings || []).forEach(function (f) { out.push(f.level + '|' + findingKey(g.date, g.theme, f.rule)); });
+    });
+    return out.sort();
+  }
+  function keysOfResult(res) {
+    var out = [];
+    ((res && res.groups) || []).forEach(function (g) {
+      (g.items || []).forEach(function (i) { out.push(i.level + '|' + findingKey(g.date, g.theme, i.rule)); });
+    });
+    return out.sort();
+  }
+  function sameFindings(reviewDoc, res) {
+    return JSON.stringify(keysOfDoc(reviewDoc)) === JSON.stringify(keysOfResult(res));
+  }
+
+  /* Per-change verdicts, shaped like the result a submit produces so one writer
+     stores both. labels[i] names the post behind verdicts[i]. */
+  function resultFromVerdicts(verdicts, labels) {
+    var groups = [], blocks = 0, advise = 0, warns = 0;
+    (verdicts || []).forEach(function (v, i) {
+      if (v.removed || !(v.items && v.items.length)) return;
+      v.items.forEach(function (it) {
+        if (it.level === 'BLOCK') blocks += 1;
+        else if (it.level === 'ADVISE') advise += 1;
+        else warns += 1;
+      });
+      groups.push({ date: v.date, theme: (labels && labels[i]) || labelForChange(v.key),
+                    legacy: v.items.some(function (it) { return !!it.legacyNote; }), items: v.items });
+    });
+    groups.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    return { canSubmit: blocks === 0, blocks: blocks, advise: advise, warns: warns, groups: groups };
+  }
+
+  /* The decision and the writes, with every outside thing passed in, so the node
+     suite runs this exact function against a fake store.
+       io: { current, liveReady, isOwner, myUid, tried, known,
+             getReview(uid) -> Promise(saved list or null), judge(draft) -> result,
+             writeReview(uid, email, result, carry), stamp(uid, patch) }
+     Resolves to a short line saying what it did, which the suite reads. */
+  function refreshVerdictWith(io, uid, d) {
+    var say = function (s) { return Promise.resolve(s); };
+    if (!uid || !d || !d.state) return say('skip: no draft');
+    if (!io.current) return say('skip: this page cannot tell which rulebook it runs');
+    // Before live arrives every post in the draft looks new, and judging that
+    // would write a verdict about a calendar nobody is looking at. Not marked as
+    // tried, so the next render after live lands does the work.
+    if (!io.liveReady) return say('skip: live calendar not loaded yet');
+    if (!io.isOwner && uid !== io.myUid) return say('skip: not this reader\'s draft');
+    if (rulesNewer(d.l1Rules, io.current)) return say('skip: stamped by a newer rulebook than this page runs');
+    var stampOld = rulesOlder(d.l1Rules, io.current);
+    if (!stampOld && io.known[uid]) return say('skip: already current');
+    var at = (d.updatedAt && d.updatedAt.seconds) ? d.updatedAt.seconds : 0;
+    var tryKey = uid + '|' + (d.l1Rules || '') + '|' + at + '|' + io.current;
+    if (io.tried[tryKey]) return say('skip: already tried for this version of the draft');
+    io.tried[tryKey] = true;
+    return io.getReview(uid).then(function (prev) {
+      if (prev && rulesNewer(prev.rulesVersion, io.current)) {
+        return 'skip: list written by a newer rulebook than this page runs';
+      }
+      var listOld = !!prev && (!prev.rulesVersion || rulesOlder(prev.rulesVersion, io.current));
+      if (!stampOld && !listOld) { io.known[uid] = true; return 'skip: already current'; }
+      var res;
+      // Fail closed, as the submit path does. A check that cannot run leaves
+      // what is saved alone; it never writes a verdict it did not reach.
+      try { res = io.judge(d); }
+      catch (e) {
+        console.warn('verdict refresh: the check could not run, nothing was changed:', e && e.message);
+        return 'skip: the check could not run';
+      }
+      var same = sameFindings(prev, res);
+      // An unchanged list keeps its read flag, so nobody is told about news
+      // that is not news. A changed one is unread, which is how its owner
+      // learns a block has gone or a new one has arrived.
+      io.writeReview(uid, d.email || (prev && prev.toEmail) || '', res,
+        { done: doneKeysOf(prev), read: same ? !!(prev && prev.read) : false, quiet: true });
+      var clean = !!res.canSubmit;
+      // Only a stamp that is itself a verdict gets replaced. 'unchecked' means
+      // nobody has submitted, and a re-check is not a submission.
+      var hadVerdict = (d.l1 === 'clean' || d.l1 === 'blocked');
+      // The server refuses an editor's write of submitted:true with any l1 but
+      // 'clean', so an editor's page leaves that stamp for the owner's page.
+      var mayStamp = io.isOwner || !(d.submitted === true && !clean);
+      if (hadVerdict && mayStamp) io.stamp(uid, { l1: clean ? 'clean' : 'blocked', l1Rules: io.current });
+      io.known[uid] = true;
+      return 'refreshed: ' + (clean ? 'clean' : 'blocked') + (same ? ', same list' : ', list changed');
+    });
+  }
+
+  // Reachable at load, like U1Notice, so the node suite can hold these to their contract.
+  window.U1Verdict = { rulesOlder: rulesOlder, rulesNewer: rulesNewer, doneKeysOf: doneKeysOf,
+                       sameFindings: sameFindings, resultFromVerdicts: resultFromVerdicts,
+                       refreshWith: refreshVerdictWith };
+
+  var VERDICT_MEMO = { tried: {}, known: {} };
+
+  // A draft judged the way publishPerPost judges it: merged onto what is live
+  // now, then change by change.
+  function judgeDraft(d) {
+    var live = window.liveOrDefault();
+    var merged = window.mergeOntoLive(live, d.baseState, d.state);
+    var changes = window.U1Scope.diffAgainstLive(merged, live);
+    var TH = themeMap();
+    var labels = changes.map(function (c) {
+      if (c.removed || !c.candidate || !c.candidate.obj) return '';
+      if (c.kind === 'lane') {
+        var def = ((typeof LANES !== 'undefined') ? LANES : []).filter(function (l) { return l.id === c.laneId; })[0];
+        return (def ? def.name : c.laneId) + ' lane';
+      }
+      var th = inferTheme(c.candidate.obj.note, c.candidate.obj.themeId, TH);
+      return (TH[th] || { name: th }).name;
+    });
+    return resultFromVerdicts(evaluatePerChange(changes), labels);
+  }
+
+  function refreshVerdict(uid, d) {
+    try {
+      var F = FB();
+      if (typeof FIREBASE_ON === 'undefined' || !FIREBASE_ON || !F || !F.user) return Promise.resolve('skip: not signed in');
+      if (typeof window.mergeOntoLive !== 'function' || !window.U1Scope) return Promise.resolve('skip: page not ready');
+      var db = firebase.firestore();
+      // An existence test only. The live state itself is read through
+      // liveOrDefault() in judgeDraft, never passed raw.
+      var liveIn = !!window.__liveState;
+      var io = {
+        current: (window.U1Gate && window.U1Gate.RULES_VERSION) || '',
+        liveReady: liveIn,
+        isOwner: !!F.isOwner, myUid: F.user.uid,
+        tried: VERDICT_MEMO.tried, known: VERDICT_MEMO.known,
+        getReview: function (u) {
+          return db.collection('reviews').doc('auto_' + u).get().then(function (s) { return s.exists ? s.data() : null; });
+        },
+        judge: judgeDraft,
+        writeReview: writeReviewFor,
+        stamp: function (u, patch) {
+          patch.l1At = firebase.firestore.FieldValue.serverTimestamp();
+          // update(), not set-with-merge: a draft published and deleted while
+          // this was in flight must stay deleted. A merge would bring it back
+          // as a document holding nothing but a stamp.
+          db.collection('proposals').doc(u).update(patch)
+            .then(function () {
+              // This reader's own open draft carries the verdict in memory and
+              // writes it back on the next save, so memory has to agree.
+              if (u === F.user.uid && F.editing && typeof F.l1 === 'string') {
+                F.l1 = patch.l1;
+                if (typeof updateModeIndicator === 'function') updateModeIndicator();
+              }
+            })
+            .catch(function (e) { console.warn('verdict refresh: stamp not saved:', e.message); });
+        }
+      };
+      return refreshVerdictWith(io, uid, d).then(function (what) {
+        if (what.indexOf('refreshed') === 0) console.info('U1 gate: verdict for ' + (d.email || uid) + ' ' + what);
+        return what;
+      }).catch(function (e) { console.warn('verdict refresh failed:', e && e.message); return 'skip: failed'; });
+    } catch (e) { console.warn('verdict refresh error:', e && e.message); return Promise.resolve('skip: error'); }
+  }
+
+  /* The owner's page refreshes every draft from its Review list, which renders
+     on load and again whenever a draft changes. An editor's page does the
+     editor's own draft once, here, when sign-in and the live calendar are both
+     in. Skipped where there is no Firebase at all, which is the node suite. */
+  (function ownDraftOnce() {
+    if (typeof firebase === 'undefined') return;
+    var n = 0;
+    (function poll() {
+      var F = FB();
+      if (F && F.user && window.__liveState && window.U1Gate) {
+        if (F.isOwner) return;
+        firebase.firestore().collection('proposals').doc(F.user.uid).get()
+          .then(function (s) { if (s.exists) refreshVerdict(F.user.uid, s.data()); })
+          .catch(function (e) { console.warn('verdict refresh: own draft not read:', e.message); });
+        return;
+      }
+      if (++n < 240) setTimeout(poll, 500);
+    })();
+  })();
 
   /* Stamps the review pipeline stage on the proposal.
      l1 is the automatic gate result. l2 is the judgement stage and is only ever
@@ -543,6 +775,12 @@
       // clean sweep behaves exactly like the old all-or-nothing publish.
       if (!proposalId) return Promise.resolve(result);
       if (!held.length) {
+        // Nothing of theirs is held any more, so the list saying otherwise goes
+        // too. Until 2026-12-02 only a held publish rewrote the list: a clean
+        // one deleted the draft and left its old blocks on screen until that
+        // editor's next submit, for posts that were by then live.
+        writeReviewFor(proposalId, proposerEmail,
+          { canSubmit: true, blocks: 0, advise: 0, warns: 0, groups: [] }, { quiet: true });
         return firebase.firestore().collection('proposals').doc(proposalId).delete()
           .catch(function () {}).then(function () { return result; });
       }
@@ -581,7 +819,9 @@
       .then(afterPublish);
   }
 
-    window.U1GateUI = { evaluate: evaluateState, show: showAdvisory, publishPerPost: publishPerPost };
+    window.U1GateUI = { evaluate: evaluateState, show: showAdvisory, publishPerPost: publishPerPost,
+      refreshVerdict: refreshVerdict,
+      verdictIsOlder: function (v) { return rulesOlder(v, (window.U1Gate && window.U1Gate.RULES_VERSION) || ''); } };
     return true;
   }
 

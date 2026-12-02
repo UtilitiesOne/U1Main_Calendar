@@ -163,7 +163,7 @@
                       : known === window.U1Scope.laneFingerprint(obj) ? 'silent' : 'advise';
         // Name and tag come from the app's LANES table, as on the submit path above. Building
         // the tag from the id only worked while every id spelled its tag; the Engineering lane
-        // keeps the id 'consulting' (renamed in place 2026-11-23) and its tag is #UtilitiesOneEngineering.
+        // keeps the id 'consulting' (renamed in place 2026-11-23), which spells neither of its tags.
         var laneDef = ((typeof LANES !== 'undefined') ? LANES : []).filter(function (l) { return l.id === c.laneId; })[0]
                       || { name: c.laneId, tag: '#' + c.laneId };
         items = laneScope === 'silent' ? [] : window.U1Gate.checkPost({

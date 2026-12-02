@@ -66,14 +66,28 @@ t('lane: missing-tag fix still offers both forms on a short-tag lane',
   r.some(i => i.rule === 'Division tag missing' && i.change === 'Add #Water (or #UtilitiesOneWater).'));
 
 // Engineering lane (2026-11-23): Consulting renamed in place, as its LinkedIn page was. The lane id stays
-// 'consulting'; the tag is the page's full name because #Engineering is a banned generic.
-const engMeta = { laneId: 'consulting', laneName: 'Engineering', laneTag: '#UtilitiesOneEngineering' };
+// 'consulting'. Until 2026-12-02 #Engineering was a banned generic and the tag was the page's full
+// name; Alex lifted the ban that day, so the lane tags the way the other seven do and the long form
+// is still accepted.
+const engMeta = { laneId: 'consulting', laneName: 'Engineering', laneTag: '#Engineering' };
 const ENG = 'Our design team took the fiber plan from survey to construction-ready. ' + SIG;
 r = run({ ...engMeta, text: ENG + ' #UtilitiesOne #UtilitiesOneEngineering #FiberDeployment', trustLine: 'Teamwork', tagline: '', image: IMG });
-t('engineering: clean lane post has no blocks', r.every(i => i.level !== 'BLOCK'));
+t('engineering: a lane post tagged the long way still has no blocks', r.every(i => i.level !== 'BLOCK'));
 r = run({ ...engMeta, text: ENG + ' #UtilitiesOne #Engineering', trustLine: 'x', tagline: '', image: IMG });
-t('engineering: #Engineering stays a banned generic', has(r, 'Banned tag', 'BLOCK'));
-t('engineering: #Engineering does not stand in for the division tag', has(r, 'Division tag missing', 'BLOCK'));
+t('engineering: #Engineering is no longer a banned tag', !has(r, 'Banned tag'));
+t('engineering: #Engineering is the division tag on its lane', !has(r, 'Division tag missing'));
+t('engineering: a lane post tagged #Engineering has no blocks', r.every(i => i.level !== 'BLOCK'));
+// The real post this was lifted for: U1 Main, 2 December 2026, tagged with the division's own name.
+r = run({ themeId: 't5', themeName: 'From Financed Paper to Delivered Field', tagline: 'From paper to field.', trustLine: 'Teamwork', image: IMG,
+  text: 'Our engineers took the route from paper to a buildable plan. ' + SIG + ' #UtilitiesOne #Engineering #Overdeliver' });
+t('engineering: #Engineering passes on a U1 Main post', !has(r, 'Banned tag') && !has(r, 'Tag outside the taxonomy'));
+t('engineering: that U1 Main post has no blocks', r.every(i => i.level !== 'BLOCK'));
+// Lifting one ban lifts one ban.
+for (const g of ['#Construction', '#Infrastructure', '#Telecom', '#Projects']) {
+  r = run({ themeId: 't5', tagline: 'From paper to field.', trustLine: 'Teamwork', image: IMG,
+    text: 'We delivered the plan. ' + SIG + ' #UtilitiesOne ' + g + ' #Overdeliver' });
+  t('engineering: ' + g + ' is still a banned generic', has(r, 'Banned tag', 'BLOCK'));
+}
 // Division lanes never run the off-taxonomy check (extra tags are free there), so the old tag is
 // tested where each rule lives: it cannot stand in for the lane tag, and on U1 Main it is off-taxonomy.
 r = run({ ...engMeta, text: ENG + ' #UtilitiesOne #Consulting', trustLine: 'x', tagline: '', image: IMG });
@@ -81,8 +95,12 @@ t('engineering: the old #Consulting tag does not stand in for the division tag',
 r = run({ text: 'Our crews and designers delivered for the city. ' + SIG + ' #UtilitiesOne #Consulting #BuiltToHold', trustLine: 'Teamwork', tagline: 'Built to Hold.', image: IMG });
 t('engineering: the old #Consulting tag is outside the taxonomy on U1 Main', has(r, 'Tag outside the taxonomy', 'BLOCK'));
 r = run({ ...engMeta, text: ENG + ' #UtilitiesOne', trustLine: 'x', tagline: '', image: IMG });
-t('engineering: missing-tag fix names the one tag, never a doubled #UtilitiesOneUtilitiesOne form',
-  r.some(i => i.rule === 'Division tag missing' && i.change === 'Add #UtilitiesOneEngineering.'));
+t('engineering: missing-tag fix offers both forms, as every other lane does',
+  r.some(i => i.rule === 'Division tag missing' && i.change === 'Add #Engineering (or #UtilitiesOneEngineering).'));
+// The guard against a doubled form still matters for any lane whose tag is already the long one.
+r = run({ laneId: 'x', laneName: 'X', laneTag: '#UtilitiesOneX', text: ENG + ' #UtilitiesOne', trustLine: 'x', tagline: '', image: IMG });
+t('lane: a long-form lane tag is never offered doubled',
+  r.some(i => i.rule === 'Division tag missing' && i.change === 'Add #UtilitiesOneX.'));
 r = run({ text: 'Our crews and designers delivered for the city. ' + SIG + ' #UtilitiesOne #UtilitiesOneEngineering #BuiltToHold', trustLine: 'Teamwork', tagline: 'Built to Hold.', image: IMG });
 t('engineering: the division tag is accepted on a U1 Main post', !has(r, 'Tag outside the taxonomy'));
 
@@ -329,7 +347,7 @@ r = run({ themeId: 't6', themeName: 'One Company, Every Utility', image: IMG, tr
 t('parent: activation still blocks where the line is declared', has(r, 'Body-activation missing', 'BLOCK'));
 t('parent: no culture warning on the rebalance surface', !has(r, 'Brand line on a culture visual'));
 
-t('rulebook version moved with the rules', Gate.RULES_VERSION === '2026-11-23');
+t('rulebook version moved with the rules', Gate.RULES_VERSION === '2026-12-02');
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -11,16 +11,19 @@
     brandLine: ['#OneCompanyEveryUtility', '#BuiltToHold', '#FromPaperToField', '#OneWay', '#HardWorkIsTheRise'],
     ethos: ['#Overdeliver', '#SelfPerform'],
     division: ['#PowerDelivery', '#Wireline', '#Wireless', '#Water', '#Renewable',
-               '#DataCenters', '#Fulfillment', '#UtilitiesOneEngineering'],
+               '#DataCenters', '#Fulfillment', '#Engineering', '#UtilitiesOneEngineering'],
     // Engineering was Consulting until 2026-11-23, renamed in place as its LinkedIn page was.
-    // #Engineering is a banned generic (below), so the division tag is the page's full name.
+    // #Engineering was banned as a generic catch-all from before it was a division's name, and
+    // the rename worked around that with the page's full name. Alex lifted the ban 2026-12-02,
+    // after it held a U1 Main post tagged with the division's own name: Engineering tags the way
+    // the other seven do. The long form stays listed so nothing tagged that way stops passing.
     workType: ['#GridModernization', '#FiberDeployment', '#CleanEnergy', '#WaterInfrastructure',
                '#DataCenterPower', '#GridHardening', '#5GDensification']
   };
   var ALL_TAGS = TAX.parent.concat(TAX.brandLine, TAX.ethos, TAX.division, TAX.workType);
 
   // Generic catch-alls and legacy-category tags banned on the rebalance surface.
-  var BANNED_TAGS = ['#Construction', '#Project', '#Projects', '#Infrastructure', '#Engineering',
+  var BANNED_TAGS = ['#Construction', '#Project', '#Projects', '#Infrastructure',
                      '#Telecommunications', '#Telecom', '#UtilityServices', '#ProjectDelivery'];
 
   var TAGLINE_TO_TAG = {
@@ -467,7 +470,7 @@
   // uses this to tell someone their list came from an older rulebook rather
   // than leaving them staring at findings the gate no longer produces
   // (caught 2026-08-25: rules changed under a stored, unrefreshed review).
-  var RULES_VERSION = '2026-11-23';
+  var RULES_VERSION = '2026-12-02';
 
   root.U1Gate = { checkPost: checkPost, verdict: verdict, RULES_VERSION: RULES_VERSION,
                   SIGNATURE: SIGNATURE, TAX: TAX, BANNED_TAGS: BANNED_TAGS };

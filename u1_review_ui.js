@@ -45,7 +45,12 @@
      is skipped entirely, so a submission blocks only on work THIS editor added
      or changed. Without it two unfixed posts in the shared calendar froze every
      editor's submission and the modal told them to fix posts they never wrote.
-     The publish path passes no ownBase: the owner judges the whole calendar. */
+     The publish path passes the calendar that is live now (2026-12-03), so a
+     publish is judged on what it changes. Until then it passed nothing and the
+     owner judged the whole calendar on every publish. That put published work
+     back on trial each time a rule changed: after Engineering replaced
+     Consulting, fourteen posts tagged for Consulting stopped every publish, and
+     the modal asked the owner to fix posts that had been live for months. */
   function ownKeys(ownBase) {
     if (!ownBase) return null;
     var m = {};
@@ -932,7 +937,15 @@
       // pass payload genuinely went live, rather than silently reporting
       // success on a call that actually stopped for a manual click.
       var self = this, args = arguments, res;
-      try { res = evaluateState(stateObj); }
+      // Judged against what is live now (2026-12-03). A post that is already
+      // live and comes through untouched was checked under the rulebook of its
+      // day, and a later rule change does not hold up someone else's publish.
+      // Anything this publish adds or changes is still judged in full, which is
+      // what keeps a version restore and the owner's own edits inside the gate.
+      // With no live calendar loaded there is nothing to compare with, so the
+      // whole state is judged, as it was before.
+      var liveNow = window.__liveState || null;
+      try { res = evaluateState(stateObj, liveNow); }
       catch (e) {
         console.warn('U1 gate error on publish:', e);
         if (confirm('The brand check itself failed to run, so this publish is UNCHECKED.\n\nPublish anyway?')) return orig.apply(self, args);
@@ -945,7 +958,7 @@
       return new Promise(function (resolve, reject) {
         showAdvisory(res, function (force) {
           if (force) { logOverride('publish', res, String(source || '')); resolve(orig.apply(self, args)); }
-          else reject(new Error('publish held: the whole-state check disagreed with the per-post check'));
+          else reject(new Error('publish held: the publish check found a block the per-post check did not'));
         }, { publish: true });
       });
     };

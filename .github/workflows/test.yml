@@ -82,6 +82,9 @@ jobs:
       - name: A saved verdict follows the rulebook
         run: node verdict_refresh_test.mjs
 
+      - name: A publish is judged on what it changes
+        run: node publish_judges_changes_test.mjs
+
       - name: Access model, structural tier
         run: node access_model_test.mjs
 

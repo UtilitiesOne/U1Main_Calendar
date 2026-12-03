@@ -45,12 +45,14 @@
      is skipped entirely, so a submission blocks only on work THIS editor added
      or changed. Without it two unfixed posts in the shared calendar froze every
      editor's submission and the modal told them to fix posts they never wrote.
-     The publish path passes the calendar that is live now (2026-12-03), so a
-     publish is judged on what it changes. Until then it passed nothing and the
-     owner judged the whole calendar on every publish. That put published work
-     back on trial each time a rule changed: after Engineering replaced
-     Consulting, fourteen posts tagged for Consulting stopped every publish, and
-     the modal asked the owner to fix posts that had been live for months. */
+     liveExact (2026-12-03): the calendar that is live now, passed by the
+     publish path alone, so a publish is judged on what it changes. Until then
+     the publish path passed nothing and the owner judged the whole calendar on
+     every publish. That put published work back on trial each time a rule
+     changed: after Engineering replaced Consulting, fourteen posts tagged for
+     Consulting stopped every publish, and the modal asked the owner to fix
+     posts that had been live for months. See storedUnits below for what counts
+     as untouched. */
   function ownKeys(ownBase) {
     if (!ownBase) return null;
     var m = {};
@@ -66,6 +68,52 @@
     return m;
   }
 
+  // JSON with the keys in one order, so two stored copies of a post compare
+  // equal whatever order their fields came back in.
+  function stableJson(v) {
+    if (Array.isArray(v)) return '[' + v.map(stableJson).join(',') + ']';
+    if (v && typeof v === 'object') {
+      return '{' + Object.keys(v).sort().map(function (k) {
+        return JSON.stringify(k) + ':' + stableJson(v[k]);
+      }).join(',') + '}';
+    }
+    return JSON.stringify(v === undefined ? null : v);
+  }
+
+  /* Every post in a calendar exactly as it is stored, under the key the scope
+     engine gives it. The publish check skips a post only when this matches
+     what is live, field for field.
+
+     The first version of that check (same day) borrowed ownKeys above. That is
+     the submit path's key and it covers what a writer types. It leaves out
+     imageMeta, and it cannot tell an empty tagline from no tagline, which
+     decides whether the theme's default line applies. The gate reads both. So a
+     version restore that changed only a video's length, or only dropped an
+     empty tagline, counted as untouched and went live unjudged. A Second
+     Reader built three such restores and all three got through.
+
+     A key that turns up twice (a lane post with no id, or an id used twice in
+     one lane) is left out, so those posts are always judged. */
+  function storedUnits(st) {
+    var m = {}, twice = {};
+    function put(k, obj) { if (k in m) twice[k] = 1; m[k] = stableJson(obj); }
+    var so = (st && st.slotOverrides) || {};
+    Object.keys(so).forEach(function (date) { put('sched|' + date, so[date]); });
+    ((st && st.triggeredEvents) || []).forEach(function (e, i) {
+      put('event|' + e.date + '|' + (e.id || i), e);
+    });
+    var lanes = (st && st.lanes) || {};
+    Object.keys(lanes).forEach(function (id) {
+      ((lanes[id] || {}).posts || []).forEach(function (p) {
+        var k = window.U1Scope.laneKey(id, p.id);
+        if (!p.id) twice[k] = 1;
+        put(k, p);
+      });
+    });
+    Object.keys(twice).forEach(function (k) { delete m[k]; });
+    return m;
+  }
+
   // One wording for the duplicate finding. The submit gate raises it below and
   // the verdict refresh raises it in judgeDraft; two copies of the text would
   // make the same finding look like two different ones to the tick carry.
@@ -75,15 +123,21 @@
       change: 'Keep it on one lane, or move it to U1 Main.', quote: null };
   }
 
-  function evaluateState(st, ownBase) {
+  function evaluateState(st, ownBase, liveExact) {
     var target = st || state;
     var TH = themeMap();
     var mine = ownKeys(ownBase);
+    var liveUnits = liveExact ? storedUnits(liveExact) : null;
+    var targetUnits = liveUnits ? storedUnits(target) : null;
+    function untouched(key) {
+      return !!liveUnits && typeof liveUnits[key] === 'string' && liveUnits[key] === targetUnits[key];
+    }
     var scoped = window.U1Scope.resolve(target, BASELINE);
     var groups = [];
     scoped.forEach(function (r) {
       if (r.scope === 'silent') return;
       if (mine && mine[r.post.key] === window.U1Scope.fingerprint(r.post) + '||' + (r.post.tagline || '') + '||' + (r.post.image || '')) return;
+      if (untouched(r.post.key)) return;
       var th = inferTheme(r.post.text, r.post.themeId, TH);
       var meta = TH[th] || { name: th, tagline: '', act: false };
       // Recalibrated 2026-08-10 (approved): the submitter's per-post tagline is the
@@ -111,6 +165,7 @@
       if (l.id === 'parent') return;
       (((laneMap[l.id] || {}).posts) || []).forEach(function (p) {
         if (mine && mine['lane|' + l.id + '|' + p.id] === JSON.stringify([p.date, p.note, p.trustLine, p.tagline, p.image, p.category])) return;
+        if (untouched(window.U1Scope.laneKey(l.id, p.id))) return;
         // Lane grandfathering (2026-08-18): lane posts in the frozen baseline are
         // legacy like parent posts. Untouched -> silent, edited -> advise, new ->
         // enforce. Before this every lane post was hardcoded governed, which
@@ -938,14 +993,14 @@
       // success on a call that actually stopped for a manual click.
       var self = this, args = arguments, res;
       // Judged against what is live now (2026-12-03). A post that is already
-      // live and comes through untouched was checked under the rulebook of its
-      // day, and a later rule change does not hold up someone else's publish.
-      // Anything this publish adds or changes is still judged in full, which is
-      // what keeps a version restore and the owner's own edits inside the gate.
-      // With no live calendar loaded there is nothing to compare with, so the
-      // whole state is judged, as it was before.
+      // live and comes through exactly as stored was checked under the rulebook
+      // of its day, and a later rule change does not hold up someone else's
+      // publish. A post that differs from live in any stored field is judged,
+      // which is what keeps a version restore inside the gate, since it has no
+      // other. With no live calendar loaded there is nothing to compare with,
+      // so the whole state is judged, as it was before.
       var liveNow = window.__liveState || null;
-      try { res = evaluateState(stateObj, liveNow); }
+      try { res = evaluateState(stateObj, null, liveNow); }
       catch (e) {
         console.warn('U1 gate error on publish:', e);
         if (confirm('The brand check itself failed to run, so this publish is UNCHECKED.\n\nPublish anyway?')) return orig.apply(self, args);
@@ -958,6 +1013,8 @@
       return new Promise(function (resolve, reject) {
         showAdvisory(res, function (force) {
           if (force) { logOverride('publish', res, String(source || '')); resolve(orig.apply(self, args)); }
+          // Nothing reaches this line today: Back closes the modal without
+          // calling back, so the publish stays unanswered and nothing goes live.
           else reject(new Error('publish held: the publish check found a block the per-post check did not'));
         }, { publish: true });
       });

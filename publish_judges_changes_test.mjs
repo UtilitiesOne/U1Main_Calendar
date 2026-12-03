@@ -9,10 +9,15 @@
 // published work back on trial and held up whoever published next. The override log shows the same
 // fourteen pushed through by hand on 27 November and on 1 December.
 //
-// The rule this suite holds: a post that is live and comes through a publish untouched is not
-// judged again. Anything the publish adds or changes is judged in full, because a version restore
-// has no other gate. And when the page has no live calendar to compare with, the whole state is
-// judged, as before.
+// The rule this suite holds: a post that is live and comes through a publish exactly as stored is
+// not judged again. Anything the publish adds, or changes in any stored field, is judged, because a
+// version restore has no other gate. And when the page has no live calendar to compare with, the
+// whole state is judged, as before.
+//
+// "Exactly as stored" means the whole stored object, not the fields a writer types. The first
+// version compared the writer's fields alone, so a restore that changed only a video's length, or
+// only dropped an empty tagline, went live unjudged. The section "every stored field" holds that
+// shut.
 //
 // Everything here runs the shipped code: the gate, the scope engine, the baseline, the review
 // script with its publish wrapper, and the modal with its two buttons. Only Firestore and the
@@ -22,7 +27,8 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const src = (f) => readFileSync(join(here, f), 'utf8');
+// A Windows checkout can hand these files over with CRLF line ends. One form here, whatever git did.
+const src = (f) => readFileSync(join(here, f), 'utf8').replace(/\r\n/g, '\n');
 const app = src('u1_calendar_interactive.html'), uiSrc = src('u1_review_ui.js');
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
@@ -46,10 +52,20 @@ const CONSULTING_MAIN = '#UtilitiesOne #Consulting #Overdeliver';
 const CONSULTING_LANE = '#UtilitiesOne #UtilitiesOneConsulting';
 const CLEAN = '#UtilitiesOne #Water #WaterInfrastructure';
 const BANNED = '#UtilitiesOne #Construction #Overdeliver';
+const OLD_EVENT = '2026-09-15', T6_DAY = '2026-11-10', WATER_DAY = '2026-11-12';
+const WATER_BODY = 'Two crews relined the trunk main under the river crossing in one shutdown. ' + SIG + ' ';
+const VIDEO_LONG = { kind: 'video', w: 1920, h: 1080, seconds: 9999 }, VIDEO_SMALL = { kind: 'video', w: 200, h: 200 };
 function liveBoard() {
   const s = emptyBoard();
   s.slotOverrides[OLD_MAIN] = post(CONSULTING_MAIN);
   s.lanes.consulting.posts.push(lanePost('c1', OLD_LANE, CONSULTING_LANE));
+  // An event from the same months, with the same retired tag.
+  s.triggeredEvents.push(Object.assign({ id: 'ev1', date: OLD_EVENT }, post(CONSULTING_MAIN)));
+  // Two posts the current rules pass. The first was published with an EMPTY tagline, which says
+  // the artwork carries no line; that is not the same as no tagline field, where the theme's own
+  // line applies.
+  s.slotOverrides[T6_DAY] = Object.assign(post(CLEAN), { themeId: 't6', tagline: '' });
+  s.lanes.water.posts.push(lanePost('w1', WATER_DAY, '#UtilitiesOne #Water', WATER_BODY));
   return s;
 }
 
@@ -63,7 +79,9 @@ function fakeDocument() {
   return doc;
 }
 // Presses a button in the gate's modal the way a click does: the handler reads data-x off the target.
-const press = (modal, which) => modal.handlers.click({ target: { getAttribute: (n) => (n === 'data-x' ? which : null) } });
+// A case that expected a modal and got none fails on its own line; nothing here throws on a missing one.
+const press = (modal, which) => { if (modal) modal.handlers.click({ target: { getAttribute: (n) => (n === 'data-x' ? which : null) } }); };
+const html = (modal) => (modal ? modal.innerHTML : '');
 
 function makePage({ live, liveLoaded = true, whenNotLoaded }) {
   const win = {};
@@ -108,6 +126,9 @@ t('fixture: the publish wrapper is installed on the page', pg.win.__u1gPublishIn
 const whole = blocksIn(pg.win.U1GateUI.evaluate(liveBoard()));
 t('fixture: judged as new work, the old U1 Main post is refused for its Consulting tag', whole.includes(OLD_MAIN + ' Tag outside the taxonomy'));
 t('fixture: judged as new work, the old Engineering lane post is refused for its division tag', whole.includes(OLD_LANE + ' Division tag missing'));
+t('fixture: judged as new work, the old event is refused for its Consulting tag', whole.includes(OLD_EVENT + ' Tag outside the taxonomy'));
+t('fixture: the post published with an empty tagline passes the current rules as it stands', !whole.some((b) => b.startsWith(T6_DAY)));
+t('fixture: the water lane post passes the current rules as it stands', !whole.some((b) => b.startsWith(WATER_DAY)));
 t('fixture: a clean post alone raises no block', blocksIn(pg.win.U1GateUI.evaluate(Object.assign(emptyBoard(), { slotOverrides: { '2026-12-03': post(CLEAN) } }))).length === 0);
 
 // ---- 3 December: a clean draft published over a board that holds old posts ----
@@ -115,8 +136,9 @@ const cleanDraft = liveBoard(); cleanDraft.slotOverrides['2026-12-03'] = post(CL
 let res = await outcome(pg.win.U1GateUI.publishPerPost(cleanDraft, 'published from proposal by editor', null, 'editor@example.com', null)); await settle();
 t('a clean draft publishes with no modal', res.ok && pg.modals.length === 0 && pg.published.length === 1);
 t('the new post is live', !!pg.published[0] && !!pg.published[0].slotOverrides['2026-12-03']);
-t('the old posts are still live, untouched', JSON.stringify(pg.published[0].slotOverrides[OLD_MAIN]) === JSON.stringify(liveBoard().slotOverrides[OLD_MAIN])
-  && JSON.stringify(pg.published[0].lanes.consulting.posts) === JSON.stringify(liveBoard().lanes.consulting.posts));
+t('the old posts are still live, untouched', !!pg.published[0] && JSON.stringify(pg.published[0].slotOverrides[OLD_MAIN]) === JSON.stringify(liveBoard().slotOverrides[OLD_MAIN])
+  && JSON.stringify(pg.published[0].lanes.consulting.posts) === JSON.stringify(liveBoard().lanes.consulting.posts)
+  && JSON.stringify(pg.published[0].triggeredEvents) === JSON.stringify(liveBoard().triggeredEvents));
 t('no override goes on the record for a publish that broke no rule', pg.overrides.length === 0);
 
 // A second publish straight after, on the calendar the first one left.
@@ -134,12 +156,13 @@ pg = makePage({ live: liveBoard() });
 const restoreBad = liveBoard(); restoreBad.slotOverrides['2026-12-05'] = post(BANNED);
 let pending = outcome(pg.win.guardedPublish(restoreBad, 143, 'restored from v140')); await settle();
 t('a restore that brings in a post the rules refuse stops at the modal', pg.modals.length === 1 && pg.published.length === 0);
-t('the modal names the post the restore brings in', pg.modals[0].innerHTML.includes(shown('2026-12-05')) && /Banned tag/.test(pg.modals[0].innerHTML));
-t('the modal does not show the date of either old post', !pg.modals[0].innerHTML.includes(shown(OLD_MAIN)) && !pg.modals[0].innerHTML.includes(shown(OLD_LANE)));
-t('the modal does not list the old posts the restore leaves alone', !/Division tag missing/.test(pg.modals[0].innerHTML) && !/#Consulting/.test(pg.modals[0].innerHTML));
-t('the modal counts one thing to fix', /Not published\. 1 thing to fix first\./.test(pg.modals[0].innerHTML));
+t('the modal names the post the restore brings in', html(pg.modals[0]).includes(shown('2026-12-05')) && /Banned tag/.test(html(pg.modals[0])));
+t('the modal does not show the date of any old post', !html(pg.modals[0]).includes(shown(OLD_MAIN)) && !html(pg.modals[0]).includes(shown(OLD_LANE))
+  && !html(pg.modals[0]).includes(shown(OLD_EVENT)));
+t('the modal does not list the old posts the restore leaves alone', !/Division tag missing/.test(html(pg.modals[0])) && !/#Consulting/.test(html(pg.modals[0])));
+t('the modal counts one thing to fix', /Not published\. 1 thing to fix first\./.test(html(pg.modals[0])));
 press(pg.modals[0], 'close'); await settle();
-t('Back closes the modal, publishes nothing and records no override', pg.modals[0].removed === true && (await pending).e === UNANSWERED
+t('Back closes the modal, publishes nothing and records no override', !!pg.modals[0] && pg.modals[0].removed === true && (await pending).e === UNANSWERED
   && pg.published.length === 0 && pg.overrides.length === 0);
 
 pg = makePage({ live: liveBoard() });
@@ -153,23 +176,23 @@ t('the override on the record names that post and nothing else', pg.overrides.le
 pg = makePage({ live: liveBoard() });
 const editedOld = liveBoard(); editedOld.slotOverrides[OLD_MAIN] = post(CONSULTING_MAIN, 'A rewritten body for the same day, still carrying the tag of the old division. ' + SIG + ' ');
 pending = outcome(pg.win.guardedPublish(editedOld, 143, 'restored from v120')); await settle();
-t('an old U1 Main post that comes through edited is judged', pg.modals.length === 1 && /Tag outside the taxonomy/.test(pg.modals[0].innerHTML));
-t('and the untouched old lane post beside it is not', !/Division tag missing/.test(pg.modals[0].innerHTML));
+t('an old U1 Main post that comes through edited is judged', pg.modals.length === 1 && /Tag outside the taxonomy/.test(html(pg.modals[0])));
+t('and the untouched old lane post beside it is not', !/Division tag missing/.test(html(pg.modals[0])));
 press(pg.modals[0], 'close');
 
 pg = makePage({ live: liveBoard() });
 const laneEdited = liveBoard(); laneEdited.lanes.consulting.posts[0].trustLine = 'Responsibility';
 pending = outcome(pg.win.guardedPublish(laneEdited, 143, 'restored from v120')); await settle();
-t('an old lane post that comes through edited is judged', pg.modals.length === 1 && /Division tag missing/.test(pg.modals[0].innerHTML));
-t('and the untouched old U1 Main post beside it is not', !/Tag outside the taxonomy/.test(pg.modals[0].innerHTML));
+t('an old lane post that comes through edited is judged', pg.modals.length === 1 && /Division tag missing/.test(html(pg.modals[0])));
+t('and the untouched old U1 Main post beside it is not', !/Tag outside the taxonomy/.test(html(pg.modals[0])));
 press(pg.modals[0], 'close');
 
 for (const [what, change] of [['its visual', (p) => { p.image = IMG.replace('a.png', 'b.png'); }], ['its declared tagline', (p) => { p.tagline = 'From paper to field.'; }]]) {
   pg = makePage({ live: liveBoard() });
   const st = liveBoard(); change(st.slotOverrides[OLD_MAIN]);
   pending = outcome(pg.win.guardedPublish(st, 143, 'restored from v120')); await settle();
-  t('an old post that comes through with ' + what + ' changed is judged', pg.modals.length === 1 && /Tag outside the taxonomy/.test(pg.modals[0].innerHTML));
-  if (pg.modals[0]) press(pg.modals[0], 'close');
+  t('an old post that comes through with ' + what + ' changed is judged', pg.modals.length === 1 && /Tag outside the taxonomy/.test(html(pg.modals[0])));
+  press(pg.modals[0], 'close');
 }
 
 // A publish that removes an old post raises nothing: the gate does not judge removals.
@@ -192,8 +215,8 @@ t('and the publish check agrees with the per-post check: no modal', pg.modals.le
 pg = makePage({ live: liveBoard(), liveLoaded: false, whenNotLoaded: liveBoard() });
 pending = outcome(pg.win.guardedPublish(liveBoard(), 0, 'restored from v143')); await settle();
 t('with live not loaded, the whole state is judged and the publish stops', pg.modals.length === 1 && pg.published.length === 0
-  && /Tag outside the taxonomy/.test(pg.modals[0].innerHTML) && /Division tag missing/.test(pg.modals[0].innerHTML));
-if (pg.modals[0]) press(pg.modals[0], 'close'); await settle();
+  && /Tag outside the taxonomy/.test(html(pg.modals[0])) && /Division tag missing/.test(html(pg.modals[0])));
+press(pg.modals[0], 'close'); await settle();
 t('and Back still publishes nothing', (await pending).e === UNANSWERED && pg.published.length === 0);
 
 // ---- a gate that cannot run still refuses, as before ----
@@ -202,6 +225,126 @@ pg.win.U1Gate.checkPost = () => { throw new Error('boom'); };
 res = await outcome(Promise.resolve().then(() => pg.win.guardedPublish(restoreBad, 143, 'restored from v140'))); await settle();
 t('a gate that throws asks before anything, and a no publishes nothing', pg.asked.length === 1 && /UNCHECKED/.test(pg.asked[0])
   && !res.ok && /gate error/.test(res.e) && pg.published.length === 0 && pg.modals.length === 0);
+
+// ---- every stored field: a restore that differs from live anywhere is judged ----
+const names = (modal, iso) => html(modal).includes(shown(iso));
+const says = (modal, re) => re.test(html(modal));
+const ALL_OLD = [OLD_MAIN, OLD_LANE, OLD_EVENT];
+const noneOf = (modal, dates) => dates.every((d) => !names(modal, d));
+async function restore(live, candidate) {
+  const p = makePage({ live });
+  const pend = outcome(p.win.guardedPublish(candidate, 143, 'restored from v120')); await settle();
+  return { p, pend, modal: p.modals[0] || null };
+}
+const shut = async (r) => { press(r.modal, 'close'); await settle(); };
+const changed = (fn) => { const c = liveBoard(); fn(c); return c; };
+
+// The three restores a Second Reader got through the first version of this check. Each changes
+// something the gate reads and a writer never types.
+let r = await restore(liveBoard(), changed((c) => { c.slotOverrides[T6_DAY].imageMeta = VIDEO_LONG; }));
+t('a restore that only swaps an over-long video onto a U1 Main post stops at the modal', r.p.published.length === 0
+  && names(r.modal, T6_DAY) && says(r.modal, /Video is longer than we allow/) && noneOf(r.modal, ALL_OLD));
+await shut(r);
+r = await restore(liveBoard(), changed((c) => { c.lanes.water.posts[0].imageMeta = VIDEO_SMALL; }));
+t('a restore that only swaps a too-small video onto a lane post stops at the modal', r.p.published.length === 0
+  && names(r.modal, WATER_DAY) && says(r.modal, /Video is below the feed minimum/) && noneOf(r.modal, ALL_OLD));
+await shut(r);
+r = await restore(liveBoard(), changed((c) => { delete c.slotOverrides[T6_DAY].tagline; }));
+t('a restore that only drops an empty tagline, so the theme line applies, stops at the modal', r.p.published.length === 0
+  && names(r.modal, T6_DAY) && says(r.modal, /Body-activation missing/) && noneOf(r.modal, ALL_OLD));
+await shut(r);
+
+// Each stored field of an old post, changed alone. The retired tag stays in every one, so the post
+// is refused the moment it is judged; the case fails if the change is not noticed.
+const MAIN_FIELDS = [
+  ['note', (o) => { o.note = 'A different body for the same slot, with the same tags. ' + SIG + ' ' + CONSULTING_MAIN; }],
+  ['spacing in the note', (o) => { o.note = o.note.replace(SIG + ' ', SIG + '\n\n'); }],
+  ['trustLine', (o) => { o.trustLine = 'Responsibility'; }],
+  ['themeId', (o) => { o.themeId = 't1'; }],
+  ['tagline', (o) => { o.tagline = 'From paper to field.'; }],
+  ['image', (o) => { o.image = IMG.replace('a.png', 'b.png'); }],
+  ['imageMeta', (o) => { o.imageMeta = { w: 1300, h: 800 }; }],
+  ['altText, a field no rule reads today', (o) => { o.altText = 'Crew at the pole'; }]];
+const LANE_FIELDS = [
+  ['date', (o) => { o.date = '2026-08-27'; }, '2026-08-27'],
+  ['note', (o) => { o.note = 'A different body for the same lane slot. ' + SIG + ' ' + CONSULTING_LANE; }],
+  ['trustLine', (o) => { o.trustLine = 'Responsibility'; }],
+  ['tagline', (o) => { o.tagline = 'From paper to field.'; }],
+  ['image', (o) => { o.image = IMG.replace('a.png', 'b.png'); }],
+  ['imageMeta', (o) => { o.imageMeta = { w: 1300, h: 800 }; }],
+  ['category', (o) => { o.category = 'project'; }]];
+for (const [unit, iso, pick, fields] of [
+  ['U1 Main post', OLD_MAIN, (c) => c.slotOverrides[OLD_MAIN], MAIN_FIELDS],
+  ['event', OLD_EVENT, (c) => c.triggeredEvents[0], MAIN_FIELDS],
+  ['lane post', OLD_LANE, (c) => c.lanes.consulting.posts[0], LANE_FIELDS]]) {
+  for (const [field, change, movedTo] of fields) {
+    r = await restore(liveBoard(), changed((c) => { change(pick(c)); }));
+    t('an old ' + unit + ' restored with only its ' + field + ' changed is judged, and the old posts beside it are not',
+      r.p.published.length === 0 && names(r.modal, movedTo || iso) && noneOf(r.modal, ALL_OLD.filter((d) => d !== iso)));
+    await shut(r);
+  }
+}
+
+// A skipped slot is not a post. A restore that brings it back into play is adding one.
+const parked = changed((c) => { c.slotOverrides['2026-12-08'] = Object.assign(post(BANNED), { skipped: true }); });
+r = await restore(parked, (() => { const c = clone(parked); delete c.slotOverrides['2026-12-08'].skipped; return c; })());
+t('a skipped slot that a restore un-skips is judged', r.p.published.length === 0 && names(r.modal, '2026-12-08')
+  && says(r.modal, /Banned tag/) && noneOf(r.modal, ALL_OLD));
+await shut(r);
+
+// The same post on another lane is a different post: it is judged against that lane's rules.
+r = await restore(liveBoard(), changed((c) => { c.lanes.water.posts.push(c.lanes.consulting.posts.pop()); }));
+t('an old lane post that a restore moves to another lane is judged', r.p.published.length === 0 && names(r.modal, OLD_LANE)
+  && noneOf(r.modal, [OLD_MAIN, OLD_EVENT]));
+await shut(r);
+
+// Untouched means the same content, in whatever order the store hands the fields back.
+const reorder = (o) => Array.isArray(o) ? o.map(reorder)
+  : (o && typeof o === 'object') ? Object.fromEntries(Object.keys(o).reverse().map((k) => [k, reorder(o[k])])) : o;
+t('fixture: the reordered calendar is a different string and the same content', JSON.stringify(reorder(liveBoard())) !== JSON.stringify(liveBoard())
+  && JSON.stringify(reorder(reorder(liveBoard()))) === JSON.stringify(liveBoard()));
+r = await restore(liveBoard(), reorder(liveBoard()));
+t('the live calendar with every field in another order publishes with no modal', r.modal === null && r.p.published.length === 1 && (await r.pend).ok);
+
+// The old event, lane post and main post all come through a restore that adds one clean post.
+r = await restore(liveBoard(), changed((c) => { c.slotOverrides['2026-12-03'] = post(CLEAN); }));
+t('a restore that adds one clean post goes through with every old post untouched', r.modal === null && r.p.published.length === 1
+  && (await r.pend).ok && r.p.overrides.length === 0);
+
+// A lane post that cannot be matched to its live copy is judged every time.
+const noId = changed((c) => { delete c.lanes.consulting.posts[0].id; });
+r = await restore(noId, clone(noId));
+t('a lane post with no id is judged even when the restore leaves it alone', r.p.published.length === 0 && names(r.modal, OLD_LANE)
+  && noneOf(r.modal, [OLD_MAIN, OLD_EVENT]));
+await shut(r);
+const twin = changed((c) => { c.lanes.consulting.posts.push(lanePost('c1', '2026-08-28', CONSULTING_LANE, 'A second post saved under the same id. ' + SIG + ' ')); });
+r = await restore(twin, clone(twin));
+t('two lane posts under one id are both judged even when the restore leaves them alone', r.p.published.length === 0
+  && names(r.modal, OLD_LANE) && names(r.modal, '2026-08-28') && noneOf(r.modal, [OLD_MAIN, OLD_EVENT]));
+await shut(r);
+
+// ---- the submit gate keeps its own rule ----
+// An editor's submit skips a post that is identical to the calendar that editor started from, so
+// a submit blocks only on that editor's own work (2026-08-18). That comparison is the writer's
+// fields, and it is a different one from the publish check above on purpose. Until these cases no
+// suite held it: every one of its fields could be dropped and nothing failed.
+pg = makePage({ live: liveBoard() });
+const atSubmit = (st) => blocksIn(pg.win.U1GateUI.evaluate(st, liveBoard()));
+const about = (blocks, iso) => blocks.some((b) => b.startsWith(iso + ' '));
+t('submit: a draft identical to where the editor started raises no block, old posts and all', atSubmit(liveBoard()).length === 0);
+for (const [unit, iso, pick, fields] of [
+  ['U1 Main post', OLD_MAIN, (c) => c.slotOverrides[OLD_MAIN], MAIN_FIELDS.slice(0, 1).concat(MAIN_FIELDS.slice(2, 6))],
+  ['event', OLD_EVENT, (c) => c.triggeredEvents[0], MAIN_FIELDS.slice(0, 1).concat(MAIN_FIELDS.slice(2, 6))],
+  ['lane post', OLD_LANE, (c) => c.lanes.consulting.posts[0], LANE_FIELDS.filter((f) => f[0] !== 'imageMeta')]]) {
+  for (const [field, change, movedTo] of fields) {
+    const got = atSubmit(changed((c) => { change(pick(c)); }));
+    t('submit: an editor who changes only the ' + field + ' of an old ' + unit + ' is held on that post and no other',
+      about(got, movedTo || iso) && ALL_OLD.filter((d) => d !== iso).every((d) => !about(got, d)));
+  }
+}
+const movedAtSubmit = atSubmit(changed((c) => { c.lanes.water.posts.push(c.lanes.consulting.posts.pop()); }));
+t('submit: an editor who moves an old lane post to another lane is held on it', about(movedAtSubmit, OLD_LANE)
+  && !about(movedAtSubmit, OLD_MAIN) && !about(movedAtSubmit, OLD_EVENT));
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

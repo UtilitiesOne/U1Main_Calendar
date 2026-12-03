@@ -22,7 +22,9 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const src = (f) => readFileSync(join(here, f), 'utf8');
+// A Windows checkout can hand these files over with CRLF line ends, and the cuts made from the page
+// below look for a bare line feed. One form here, whatever git did.
+const src = (f) => readFileSync(join(here, f), 'utf8').replace(/\r\n/g, '\n');
 const load = (f) => { const w = {}; new Function('window', src(f))(w); return w; };
 const Gate = load('u1_gate.js').U1Gate, Scope = load('u1_scope.js').U1Scope;
 const app = src('u1_calendar_interactive.html'), uiSrc = src('u1_review_ui.js'), panelSrc = src('u1_review_panel.js');
@@ -317,6 +319,20 @@ pg.hooks.onListRead = (store) => {   // the editor fixes the post and resubmits 
 said = await pg.win.U1GateUI.refreshVerdict('ed1', judged); await settle();
 t('page: a clean resubmit that lands mid-check keeps its clean list and its clean stamp', /nothing saved/.test(said)
   && pg.store.proposals.ed1.l1 === 'clean' && pg.store.proposals.ed1.submitted === true && pg.store.reviews.auto_ed1.items.length === 0);
+// Each of the three things the write compares, changing alone while the list is being read. The
+// case above moves all three at once, so a transaction that dropped any one comparison still
+// passed it. A Second Reader dropped the verdict one and nothing failed.
+for (const [what, change] of [
+  ['its verdict stamp', (d) => { d.l1 = 'clean'; d.submitted = true; }],
+  ['its rulebook stamp', (d) => { d.l1Rules = NOW; }],
+  ['its saved time', (d) => { d.updatedAt = { seconds: 1500 }; }]]) {
+  pg = makePage({ live: baseState(), user: OWNER, proposals: { ed1: draftDoc(withPost('2026-12-02', BAD)) }, reviews: { auto_ed1: OLD_LIST } });
+  const seen = clone(pg.store.proposals.ed1), expected = clone(seen); change(expected);
+  pg.hooks.onListRead = (store) => { change(store.proposals.ed1); };
+  said = await pg.win.U1GateUI.refreshVerdict('ed1', seen); await settle();
+  t('page: a draft that changes only ' + what + ' mid-check gets nothing written', /nothing saved/.test(said) && !pg.writes.length
+    && JSON.stringify(pg.store.proposals.ed1) === JSON.stringify(expected) && JSON.stringify(pg.store.reviews.auto_ed1) === JSON.stringify(OLD_LIST));
+}
 pg = makePage({ live: baseState(), user: OWNER, proposals: {}, reviews: { auto_ed1: OLD_LIST } });
 await pg.win.U1GateUI.refreshVerdict('ed1', draftDoc(withPost('2026-12-02', ENG))); await settle();
 t('page: a deleted draft is not brought back and its list is not rewritten', !('ed1' in pg.store.proposals) && pg.store.reviews.auto_ed1.rulesVersion === BEFORE);

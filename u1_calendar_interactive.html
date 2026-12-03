@@ -3699,22 +3699,26 @@ function normBody(s) {
 
 // Duplication guard: the same body may not run on two lanes (rulebook: a post that
 // fits 2+ divisions belongs to U1 Main; duplication across division pages is banned).
-function findLaneDuplicate(laneId, postId, body) {
+// inState (2026-12-02): the calendar to look in, for a caller judging a draft that is not the one
+// open in this tab. The verdict refresh passes the draft merged onto live, so it runs this same
+// check on another editor's work. Without it the check could only ever see this tab's own draft.
+function findLaneDuplicate(laneId, postId, body, inState) {
+  const st = inState || state;
   const n = normBody(body);
   if (n.length < 40) return null;
   for (const l of DIVISION_LANES) {
-    for (const p of (state.lanes[l.id] || { posts: [] }).posts) {
+    for (const p of ((st.lanes || {})[l.id] || { posts: [] }).posts) {
       if (l.id === laneId && p.id === postId) continue;
       if (normBody(p.note) === n) return { lane: l, post: p };
     }
   }
-  for (const d in (state.slotOverrides || {})) {
-    const v = state.slotOverrides[d];
+  for (const d in (st.slotOverrides || {})) {
+    const v = st.slotOverrides[d];
     if (v && v.note && normBody(v.note) === n) {
       return { lane: laneById('parent'), post: { date: d }, kind: 'sched' };
     }
   }
-  for (const e of (state.triggeredEvents || [])) {
+  for (const e of (st.triggeredEvents || [])) {
     if (e && e.note && normBody(e.note) === n) {
       return { lane: laneById('parent'), post: { date: e.date }, kind: 'event', id: e.id };
     }
@@ -4532,18 +4536,24 @@ function renderProposalList() {
     } else {
       status = 'in progress (not submitted)';
     }
-    // A block stamped by an older rulebook is not a current block (2026-12-02).
-    // The label says so for the moment it takes the gate to judge the draft
-    // again, and the call below is what makes that happen: it re-checks any
-    // draft whose saved verdict is older than the rules this page runs, saves
-    // the result, and this list renders again from the new stamp.
-    if (!ready && d.l1 === 'blocked' && window.U1GateUI && window.U1GateUI.verdictIsOlder
-        && window.U1GateUI.verdictIsOlder(d.l1Rules)) {
-      status = 'checked under an older rulebook, checking again';
+    // What this row may claim about a blocked draft comes from the saved list,
+    // not from the stamp (2026-12-02). The stamp is rewritten by every save from
+    // any editor's tab, without its rulebook; the list says which rules judged
+    // it and when, so the label claims a block only where a current list holds
+    // one. The call under it re-checks any draft whose verdict is older than the
+    // rules this page runs, and this list renders again from the result.
+    if (!ready && d.l1 === 'blocked' && window.U1GateUI && window.U1GateUI.blockedLabel) {
+      var savedList = null;
+      try {
+        (window.U1ReviewPanel.state.reviews || []).forEach(function (r) {
+          if (r.reviewer === 'auto' && r.toUid === doc.id) savedList = r;
+        });
+      } catch (e) {}
+      status = window.U1GateUI.blockedLabel(d, savedList);
     }
     if (window.U1GateUI && window.U1GateUI.refreshVerdict) window.U1GateUI.refreshVerdict(doc.id, d);
     var row = document.createElement('div');
-    var blockedRow = (!ready && d.l1 === 'blocked');
+    var blockedRow = (!ready && d.l1 === 'blocked' && status.indexOf('gate blocked') === 0);
     row.style.cssText = 'border:1px solid var(--rule); border-radius:6px; padding:8px; margin-bottom:6px;' + (ready || blockedRow ? '' : ' opacity:0.6;');
     row.innerHTML = '<div style="font-weight:600;font-size:12px;">' + escapeHtml(d.email || doc.id) + ' <span style="font-weight:400;color:' + (ready ? 'var(--ok,#1f7a4d)' : blockedRow ? 'var(--warn,#9a5b00)' : 'var(--mute)') + ';">&middot; ' + status + '</span></div>' +
       '<div style="font-size:10px;color:var(--mute);margin-bottom:6px;">updated ' + escapeHtml(when) + ' &middot; based on v' + base +
@@ -4890,8 +4900,8 @@ initFirebaseSync();
 <script src="u1_baseline.js?v=4.2"></script>
 <script src="u1_gate.js?v=5.8"></script>
 <script src="u1_scope.js?v=5.1"></script>
-<script src="u1_review_ui.js?v=5.9"></script>
-<script src="u1_review_panel.js?v=4.5"></script>
+<script src="u1_review_ui.js?v=6.0"></script>
+<script src="u1_review_panel.js?v=4.6"></script>
 
 </body>
 </html>

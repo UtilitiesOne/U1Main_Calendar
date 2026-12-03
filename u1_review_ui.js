@@ -61,6 +61,15 @@
     return m;
   }
 
+  // One wording for the duplicate finding. The submit gate raises it below and
+  // the verdict refresh raises it in judgeDraft; two copies of the text would
+  // make the same finding look like two different ones to the tick carry.
+  function duplicateItem(dup) {
+    return { level: 'BLOCK', rule: 'Duplicate across pages',
+      why: 'This body also runs on the ' + dup.lane.name + ' lane. The same post never runs on two pages; a post that fits more than one division belongs on U1 Main.',
+      change: 'Keep it on one lane, or move it to U1 Main.', quote: null };
+  }
+
   function evaluateState(st, ownBase) {
     var target = st || state;
     var TH = themeMap();
@@ -114,9 +123,7 @@
         });
         if (typeof findLaneDuplicate === 'function' && target === state) {
           var dup = findLaneDuplicate(l.id, p.id, p.note);
-          if (dup) items2.push({ level: 'BLOCK', rule: 'Duplicate across pages',
-            why: 'This body also runs on the ' + dup.lane.name + ' lane. The same post never runs on two pages; a post that fits more than one division belongs on U1 Main.',
-            change: 'Keep it on one lane, or move it to U1 Main.', quote: null });
+          if (dup) items2.push(duplicateItem(dup));
         }
         items2 = window.U1Scope.applyScope(items2, laneScope);
         if (!items2.length) return;
@@ -349,6 +356,30 @@
      judges an editor's changes and stamps l1 on THEIR proposal, so the reasons
      belong in THEIR panel. Writing to fb.user here would file the owner's
      verdict about somebody else's work under the owner's own name. */
+  // The saved list as one document. A function of its own since 2026-12-02 so
+  // the verdict refresh can write the same shape inside a transaction.
+  function reviewDocFor(uid, email, res, carry) {
+    return {
+      toUid: uid,
+      toEmail: email || '',
+      reviewer: 'auto',
+      level: 1,
+      verdict: res.canSubmit ? 'notes' : 'changes-requested',
+      counts: { block: res.blocks, advise: res.advise, warn: res.warns },
+      items: res.groups.map(function (g) {
+        return { date: g.date, theme: g.theme, legacy: !!g.legacy,
+                 findings: g.items.map(function (i) {
+                   return { level: i.level, rule: i.rule, why: i.why,
+                            change: i.change, quote: i.quote || '',
+                            done: !!(carry && carry.done && carry.done[g.date + '|' + i.rule]) };
+                 }) };
+      }),
+      rulesVersion: (window.U1Gate && window.U1Gate.RULES_VERSION) || '',
+      at: firebase.firestore.FieldValue.serverTimestamp(),
+      read: !!(carry && carry.read)
+    };
+  }
+
   /* carry (2026-12-02), all optional and all absent on a submit:
        done  - keys of findings already ticked, so a re-check keeps them ticked
        read  - keep the list marked read when nothing in it changed
@@ -357,25 +388,7 @@
   function writeReviewFor(uid, email, res, carry) {
     try {
       if (typeof FIREBASE_ON === 'undefined' || !FIREBASE_ON || !uid) return;
-      firebase.firestore().collection('reviews').doc('auto_' + uid).set({
-        toUid: uid,
-        toEmail: email || '',
-        reviewer: 'auto',
-        level: 1,
-        verdict: res.canSubmit ? 'notes' : 'changes-requested',
-        counts: { block: res.blocks, advise: res.advise, warn: res.warns },
-        items: res.groups.map(function (g) {
-          return { date: g.date, theme: g.theme, legacy: !!g.legacy,
-                   findings: g.items.map(function (i) {
-                     return { level: i.level, rule: i.rule, why: i.why,
-                              change: i.change, quote: i.quote || '',
-                              done: !!(carry && carry.done && carry.done[g.date + '|' + g.theme + '|' + i.rule]) };
-                   }) };
-        }),
-        rulesVersion: (window.U1Gate && window.U1Gate.RULES_VERSION) || '',
-        at: firebase.firestore.FieldValue.serverTimestamp(),
-        read: !!(carry && carry.read)
-      }).catch(function (e) {
+      firebase.firestore().collection('reviews').doc('auto_' + uid).set(reviewDocFor(uid, email, res, carry)).catch(function (e) {
         console.warn('review write skipped:', e.message);
         if (carry && carry.quiet) return;
         notice('Your feedback list could not be saved to the server (' + e.message + '). The submission itself is not affected, but Review Feedback may show an older list. Tell Alex.');
@@ -449,8 +462,11 @@
   function rulesNewer(stored, current) {
     return !!(stored && current && String(stored) > String(current));
   }
+  // Date and rule, and deliberately not the group's label. A submit labels a
+  // group by its theme and a held publish labels it "Scheduled post", so a key
+  // that carried the label dropped every tick on a list a held publish wrote.
   function findingKey(date, theme, rule) {
-    return String(date) + '|' + String(theme) + '|' + String(rule);
+    return String(date) + '|' + String(rule);
   }
 
   // Ticks are somebody's work. A finding that still stands after the re-check
@@ -480,6 +496,28 @@
     return JSON.stringify(keysOfDoc(reviewDoc)) === JSON.stringify(keysOfResult(res));
   }
 
+  /* What the Review list may say about a draft stamped blocked. It claims a
+     block only where the saved list is current and holds one. The stamp alone
+     cannot carry that: the app saves a draft with set(), which replaces the
+     document, sends l1 from the tab's memory and sends no l1Rules, so any
+     editor's open tab can put an old 'blocked' back with nothing to say which
+     rulebook it came from. Read from the list, the label cannot contradict
+     what the panel shows, whatever the stamp says. */
+  function blockedLabel(d, saved, current) {
+    var plain = 'gate blocked their submit';
+    if (!saved) return plain;
+    if (rulesNewer(saved.rulesVersion, current)) return plain + ' (checked by newer rules than this page runs: reload)';
+    if (!saved.rulesVersion || rulesOlder(saved.rulesVersion, current)) return 'checked under an older rulebook, checking again';
+    var ra = saved.at && saved.at.seconds, pa = d && d.updatedAt && d.updatedAt.seconds;
+    if (ra && pa && (pa - ra) > 2) return 'edited since the gate last checked it';
+    var open = 0, blocks = 0;
+    (saved.items || []).forEach(function (g) {
+      (g.findings || []).forEach(function (f) { if (f.level === 'BLOCK') blocks += 1; if (!f.done) open += 1; });
+    });
+    if (!blocks) return 'in progress (not submitted)';
+    return plain + (open ? ' \u00b7 ' + open + ' to fix' : '');
+  }
+
   /* Per-change verdicts, shaped like the result a submit produces so one writer
      stores both. labels[i] names the post behind verdicts[i]. */
   function resultFromVerdicts(verdicts, labels) {
@@ -502,7 +540,7 @@
      suite runs this exact function against a fake store.
        io: { current, liveReady, isOwner, myUid, tried, known,
              getReview(uid) -> Promise(saved list or null), judge(draft) -> result,
-             writeReview(uid, email, result, carry), stamp(uid, patch) }
+             commit(uid, expect, list, stamp) -> Promise('written' or why not) }
      Resolves to a short line saying what it did, which the suite reads. */
   function refreshVerdictWith(io, uid, d) {
     var say = function (s) { return Promise.resolve(s); };
@@ -535,11 +573,6 @@
         return 'skip: the check could not run';
       }
       var same = sameFindings(prev, res);
-      // An unchanged list keeps its read flag, so nobody is told about news
-      // that is not news. A changed one is unread, which is how its owner
-      // learns a block has gone or a new one has arrived.
-      io.writeReview(uid, d.email || (prev && prev.toEmail) || '', res,
-        { done: doneKeysOf(prev), read: same ? !!(prev && prev.read) : false, quiet: true });
       var clean = !!res.canSubmit;
       // Only a stamp that is itself a verdict gets replaced. 'unchecked' means
       // nobody has submitted, and a re-check is not a submission.
@@ -547,21 +580,51 @@
       // The server refuses an editor's write of submitted:true with any l1 but
       // 'clean', so an editor's page leaves that stamp for the owner's page.
       var mayStamp = io.isOwner || !(d.submitted === true && !clean);
-      if (hadVerdict && mayStamp) io.stamp(uid, { l1: clean ? 'clean' : 'blocked', l1Rules: io.current });
-      io.known[uid] = true;
-      return 'refreshed: ' + (clean ? 'clean' : 'blocked') + (same ? ', same list' : ', list changed');
+      var stamp = (hadVerdict && mayStamp) ? { l1: clean ? 'clean' : 'blocked', l1Rules: io.current } : null;
+      // The list and the stamp go in ONE write, and only if the draft is still
+      // the one that was judged. The first version judged the draft as it was at
+      // render time and saved without looking again: an editor who fixed a post
+      // and resubmitted clean in that gap had a block written back over it, and
+      // nothing corrected it afterwards because the stamp by then read current.
+      // An unchanged list keeps its read flag, so nobody is told about news that
+      // is not news; a changed one is unread, which is how its owner learns a
+      // block has gone or a new one has arrived.
+      return io.commit(uid, { at: at, l1: d.l1 || '', l1Rules: d.l1Rules || '' },
+        { email: d.email || (prev && prev.toEmail) || '', res: res,
+          carry: { done: doneKeysOf(prev), read: same ? !!(prev && prev.read) : false } }, stamp)
+        .then(function (outcome) {
+          // Not marked known, and the try key belongs to the version that was
+          // judged, so the render that follows the draft's change starts again.
+          if (outcome !== 'written') return 'skip: nothing saved, ' + outcome;
+          io.known[uid] = true;
+          return 'refreshed: ' + (clean ? 'clean' : 'blocked') + (same ? ', same list' : ', list changed');
+        });
     });
   }
 
   // Reachable at load, like U1Notice, so the node suite can hold these to their contract.
   window.U1Verdict = { rulesOlder: rulesOlder, rulesNewer: rulesNewer, doneKeysOf: doneKeysOf,
                        sameFindings: sameFindings, resultFromVerdicts: resultFromVerdicts,
-                       refreshWith: refreshVerdictWith };
+                       refreshWith: refreshVerdictWith, blockedLabel: blockedLabel, reviewDocFor: reviewDocFor };
 
   var VERDICT_MEMO = { tried: {}, known: {} };
 
-  // A draft judged the way publishPerPost judges it: merged onto what is live
-  // now, then change by change.
+  /* A draft judged for the refresh: merged onto what is live now, change by
+     change as a publish judges it, PLUS the one check only submit ran.
+
+     The first version stopped at the per-change judge. That judge has no
+     "Duplicate across pages" check; submit adds it, and a publish never has. So
+     a draft that submit blocks for a duplicate came back from the refresh
+     clean, with a clean stamp: the panel contradicting the gate in the lenient
+     direction, which is the one that lets something through. Found by the
+     Second Reader on 2026-12-02, after that version was live.
+
+     The rule now: this judge must find everything submit finds, and if it
+     cannot run a check submit runs, it does not run at all. A refresh that
+     cannot check for duplicates writes nothing, exactly as a gate that crashes
+     writes nothing. verdict_refresh_test holds the two judges to the same
+     findings on shared drafts, so a rule added to submit alone fails the build
+     instead of quietly reopening this. */
   function judgeDraft(d) {
     var live = window.liveOrDefault();
     var merged = window.mergeOntoLive(live, d.baseState, d.state);
@@ -576,7 +639,22 @@
       var th = inferTheme(c.candidate.obj.note, c.candidate.obj.themeId, TH);
       return (TH[th] || { name: th }).name;
     });
-    return resultFromVerdicts(evaluatePerChange(changes), labels);
+    var verdicts = evaluatePerChange(changes);
+    if (typeof findLaneDuplicate !== 'function') throw new Error('the duplicate check is not available on this page');
+    changes.forEach(function (c, i) {
+      if (c.removed || c.kind !== 'lane' || !c.candidate || !c.candidate.obj) return;
+      var obj = c.candidate.obj;
+      var known = (BASELINE.keys || {})[window.U1Scope.laneKey(c.laneId, obj.id)];
+      var laneScope = known === undefined ? 'enforce'
+                    : known === window.U1Scope.laneFingerprint(obj) ? 'silent' : 'advise';
+      if (laneScope === 'silent') return;
+      var dup = findLaneDuplicate(c.laneId, obj.id, obj.note, merged);
+      if (!dup) return;
+      var extra = window.U1Scope.applyScope([duplicateItem(dup)], laneScope);
+      verdicts[i].items = (verdicts[i].items || []).concat(extra);
+      if (extra.some(function (x) { return x.level === 'BLOCK'; })) verdicts[i].pass = false;
+    });
+    return resultFromVerdicts(verdicts, labels);
   }
 
   function refreshVerdict(uid, d) {
@@ -597,22 +675,36 @@
           return db.collection('reviews').doc('auto_' + u).get().then(function (s) { return s.exists ? s.data() : null; });
         },
         judge: judgeDraft,
-        writeReview: writeReviewFor,
-        stamp: function (u, patch) {
-          patch.l1At = firebase.firestore.FieldValue.serverTimestamp();
-          // update(), not set-with-merge: a draft published and deleted while
-          // this was in flight must stay deleted. A merge would bring it back
-          // as a document holding nothing but a stamp.
-          db.collection('proposals').doc(u).update(patch)
-            .then(function () {
-              // This reader's own open draft carries the verdict in memory and
-              // writes it back on the next save, so memory has to agree.
-              if (u === F.user.uid && F.editing && typeof F.l1 === 'string') {
-                F.l1 = patch.l1;
-                if (typeof updateModeIndicator === 'function') updateModeIndicator();
+        commit: function (u, expect, list, stamp) {
+          var propRef = db.collection('proposals').doc(u);
+          var listRef = db.collection('reviews').doc('auto_' + u);
+          // A transaction, so the draft is read again at the moment of writing
+          // and the write is refused if anyone saved it in between. tx.update,
+          // not a merge: a draft published and deleted meanwhile stays deleted.
+          return db.runTransaction(function (tx) {
+            return tx.get(propRef).then(function (snap) {
+              if (!snap.exists) return 'the draft is gone';
+              var cur = snap.data() || {};
+              var curAt = (cur.updatedAt && cur.updatedAt.seconds) ? cur.updatedAt.seconds : 0;
+              if (curAt !== expect.at || (cur.l1 || '') !== expect.l1 || (cur.l1Rules || '') !== expect.l1Rules) {
+                return 'the draft changed while it was being checked';
               }
-            })
-            .catch(function (e) { console.warn('verdict refresh: stamp not saved:', e.message); });
+              tx.set(listRef, reviewDocFor(u, list.email, list.res, list.carry));
+              if (stamp) {
+                tx.update(propRef, { l1: stamp.l1, l1Rules: stamp.l1Rules,
+                                     l1At: firebase.firestore.FieldValue.serverTimestamp() });
+              }
+              return 'written';
+            });
+          }).then(function (outcome) {
+            // This reader's own open draft carries the verdict in memory and
+            // writes it back on the next save, so memory has to agree.
+            if (outcome === 'written' && stamp && u === F.user.uid && F.editing && typeof F.l1 === 'string') {
+              F.l1 = stamp.l1;
+              if (typeof updateModeIndicator === 'function') updateModeIndicator();
+            }
+            return outcome;
+          });
         }
       };
       return refreshVerdictWith(io, uid, d).then(function (what) {
@@ -821,6 +913,7 @@
 
     window.U1GateUI = { evaluate: evaluateState, show: showAdvisory, publishPerPost: publishPerPost,
       refreshVerdict: refreshVerdict,
+      blockedLabel: function (d, saved) { return blockedLabel(d, saved, (window.U1Gate && window.U1Gate.RULES_VERSION) || ''); },
       verdictIsOlder: function (v) { return rulesOlder(v, (window.U1Gate && window.U1Gate.RULES_VERSION) || ''); } };
     return true;
   }

@@ -8,7 +8,7 @@
   var STATE = { reviews: [], open: false, unsub: null, status: 'starting', error: null,
                 lastUpdate: 0, retryDelay: 0, retryTimer: null,
                 proposals: {}, punsub: null, drafts: {}, draftsLoaded: false };
-  var PANEL_VERSION = "4.5";
+  var PANEL_VERSION = "4.6";
 
   // The app declares `let fb = {...}` at script top level. A top-level `let` is a global
   // LEXICAL binding, not a property of window, so `window.fb` is undefined forever and
@@ -69,6 +69,10 @@
   function openCount() {
     var n = 0;
     STATE.reviews.forEach(function (r) {
+      // A dimmed list is not counted. The badge is the number of things to fix,
+      // and a list from an older rulebook is not that until it has been checked
+      // again: the first version dimmed it and still counted it in red.
+      if (r.reviewer === 'auto' && rulesOrder(r.rulesVersion) < 0) return;
       (r.items || []).forEach(function (g) {
         (g.findings || []).forEach(function (f) { if (!f.done) n++; });
       });
@@ -120,11 +124,26 @@
     if (!draftsLoaded) {
       return 'This list was checked under an older version of the brand rules. Checking whether it still applies.';
     }
+    // It does not say "being checked again": the panel cannot know that. The
+    // re-check is skipped when it cannot run, and the first wording claimed it
+    // anyway. This says what is true either way and what to do if it stays.
     return hasDraft
-      ? 'This list was checked under an older version of the brand rules. It is being checked again against ' +
-        'the current rules and will update here by itself. Until it does, nothing below is a current block.'
+      ? 'This list was checked under an older version of the brand rules, so nothing below is a current block. ' +
+        'This page checks old lists again when it loads. If this one is still here after a few seconds, the ' +
+        'check could not run: reload the page.'
       : 'This list was checked under an older version of the brand rules, and the draft it describes is no ' +
         'longer there. Nothing below is holding a post.';
+  }
+
+  // Built fresh from each snapshot, never added to: a draft that was published
+  // or discarded has to stop counting as a draft.
+  function draftMapsFrom(docs) {
+    var proposals = {}, drafts = {};
+    (docs || []).forEach(function (d) {
+      proposals[d.id] = (d.data() || {}).updatedAt || null;
+      drafts[d.id] = true;
+    });
+    return { proposals: proposals, drafts: drafts };
   }
 
   function isStale(reviewAt, proposalUpdatedAt, toleranceSec) {
@@ -148,11 +167,8 @@
         // Rebuilt, not added to: a draft that was published or discarded must
         // stop counting as a draft, or its old list keeps being described as
         // one that is about to be re-checked.
-        STATE.proposals = {}; STATE.drafts = {};
-        snap.docs.forEach(function (d) {
-          STATE.proposals[d.id] = (d.data() || {}).updatedAt || null;
-          STATE.drafts[d.id] = true;
-        });
+        var maps = draftMapsFrom(snap.docs);
+        STATE.proposals = maps.proposals; STATE.drafts = maps.drafts;
         STATE.draftsLoaded = true;
         if (STATE.open) render();
       }, fail);
@@ -327,6 +343,10 @@
       STATE.error = null;
       badge();
       if (STATE.open) render();
+      // The owner's Review list takes its "blocked" label from these lists, so
+      // it renders again when they change. It is a no-op anywhere that list
+      // does not exist.
+      try { if (window.__u1rpOwner && typeof renderProposalList === 'function') renderProposalList(); } catch (e) {}
     }, function (e) {
       // Self-healing (v4.1): a listener error is a scheduled retry, never a
       // permanent silent death. Caught 2026-08-24: both live sessions sat on
@@ -371,7 +391,7 @@
 
   var ROOT = (typeof window !== 'undefined') ? window : globalThis;
   ROOT.U1ReviewPanel = { toggle: toggle, render: render, state: STATE, badge: badge,
-    isStale: isStale, rulesOrder: rulesOrder, oldBookNote: oldBookNote,
+    isStale: isStale, rulesOrder: rulesOrder, oldBookNote: oldBookNote, draftMapsFrom: draftMapsFrom, openCount: openCount,
     load: function (rs) { STATE.reviews = rs; badge(); if (STATE.open) render(); } };
 
   // Node loads this file for the pure helpers only; everything below needs a DOM.

@@ -200,6 +200,8 @@ t('label: a current list with a block is a block, counted', V.blockedLabel(dd, c
 t('label: a current list with no block is not called blocked, whatever the stamp says',
   V.blockedLabel(dd, cur({ items: [{ date: 'd', findings: [{ level: 'WARN', rule: 'w', done: false }] }] }), NOW) === 'in progress (not submitted)');
 t('label: a list from an older rulebook is not called a block', /older rulebook/.test(V.blockedLabel(dd, cur({ rulesVersion: BEFORE }), NOW)));
+const oldLabel = V.blockedLabel(dd, cur({ rulesVersion: BEFORE }), NOW);
+t('label: it does not promise a re-check the page cannot see, and says what to do', !/checking again/.test(oldLabel) && /reload \(Ctrl\+F5\)/.test(oldLabel) && /not a current block/.test(oldLabel));
 t('label: a draft saved after its last check is not called blocked', /edited since/.test(V.blockedLabel({ l1: 'blocked', updatedAt: { seconds: 5000 } }, cur(), NOW)));
 t('label: with no list to check against, the stamp is all there is', V.blockedLabel(dd, null, NOW) === 'gate blocked their submit');
 t('label: a list from a newer rulebook says reload', /reload/.test(V.blockedLabel(dd, cur({ rulesVersion: '2099-01-01' }), NOW)));

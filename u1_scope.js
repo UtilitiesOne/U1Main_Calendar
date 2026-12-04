@@ -147,12 +147,35 @@
     return out;
   }
 
+  // JSON with the keys in one order, so two stored copies of a post compare
+  // equal whatever order their fields came back in.
+  function stableJson(v) {
+    if (Array.isArray(v)) return '[' + v.map(stableJson).join(',') + ']';
+    if (v && typeof v === 'object') {
+      return '{' + Object.keys(v).sort().map(function (k) {
+        return JSON.stringify(k) + ':' + stableJson(v[k]);
+      }).join(',') + '}';
+    }
+    return JSON.stringify(v === undefined ? null : v);
+  }
+
+  /* What counts as a change, for the per-post publish, the editor's change log
+     and the conflict check: the whole post as stored, every field (2026-12-04).
+
+     Until then this compared what a writer types: note, TRUST line, theme,
+     tagline and image, and on a lane post only the note and TRUST line. Any
+     other change read as no change: a lane post's visual, date, tagline or
+     category, a slot's division, an event's type, a visual's size. The
+     per-post publish then published nothing for it, and with nothing else held
+     it deleted the draft, so the edit was lost and nobody was told. A second
+     review found it on 4 December 2026.
+
+     fingerprint and laneFingerprint above stay as they are. The go-live
+     baseline was taken with them, and changing them would turn every legacy
+     post into a new one. */
   function unitFingerprint(unit) {
     if (!unit || !unit.obj) return '';
-    if (unit.kind === 'lane') return laneFingerprint(unit.obj);
-    var o = unit.obj;
-    return fingerprint({ text: o.note, trustLine: o.trustLine, themeId: o.themeId })
-      + '||' + (o.tagline || '') + '||' + (o.image || '') + '||' + !!o.skipped;
+    return stableJson(unit.obj);
   }
 
   /* candidate vs live: every key where the fingerprint differs, keyed so the

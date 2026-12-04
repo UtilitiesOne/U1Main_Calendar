@@ -53,21 +53,6 @@
      Consulting stopped every publish, and the modal asked the owner to fix
      posts that had been live for months. See storedUnits below for what counts
      as untouched. */
-  function ownKeys(ownBase) {
-    if (!ownBase) return null;
-    var m = {};
-    window.U1Scope.postsFrom(ownBase).forEach(function (p) {
-      m[p.key] = window.U1Scope.fingerprint(p) + '||' + (p.tagline || '') + '||' + (p.image || '');
-    });
-    var lanes = ownBase.lanes || {};
-    Object.keys(lanes).forEach(function (id) {
-      ((lanes[id] || {}).posts || []).forEach(function (p) {
-        m['lane|' + id + '|' + p.id] = JSON.stringify([p.date, p.note, p.trustLine, p.tagline, p.image, p.category]);
-      });
-    });
-    return m;
-  }
-
   // JSON with the keys in one order, so two stored copies of a post compare
   // equal whatever order their fields came back in.
   function stableJson(v) {
@@ -84,8 +69,8 @@
      engine gives it. The publish check skips a post only when this matches
      what is live, field for field.
 
-     The first version of that check (same day) borrowed ownKeys above. That is
-     the submit path's key and it covers what a writer types. It leaves out
+     The first version of that check (same day) borrowed the submit path's
+     comparison, which covered only what a writer types. It leaves out
      imageMeta, and it cannot tell an empty tagline from no tagline, which
      decides whether the theme's default line applies. The gate reads both. So a
      version restore that changed only a video's length, or only dropped an
@@ -126,17 +111,24 @@
   function evaluateState(st, ownBase, liveExact) {
     var target = st || state;
     var TH = themeMap();
-    var mine = ownKeys(ownBase);
+    // A post is skipped when it is exactly as stored in the editor's own
+    // starting calendar (submit), or exactly as live (publish). One meaning of
+    // "unchanged" for both since 2026-12-04: the whole stored post. Until then
+    // the submit side compared what a writer types, so an editor who changed
+    // only a lane post's visual or date was waved through here, and then the
+    // publish dropped the change.
+    var baseUnits = ownBase ? storedUnits(ownBase) : null;
     var liveUnits = liveExact ? storedUnits(liveExact) : null;
-    var targetUnits = liveUnits ? storedUnits(target) : null;
-    function untouched(key) {
-      return !!liveUnits && typeof liveUnits[key] === 'string' && liveUnits[key] === targetUnits[key];
+    var targetUnits = (baseUnits || liveUnits) ? storedUnits(target) : null;
+    function sameIn(units, key) {
+      return !!units && typeof units[key] === 'string' && units[key] === targetUnits[key];
     }
+    function untouched(key) { return sameIn(liveUnits, key); }
     var scoped = window.U1Scope.resolve(target, BASELINE);
     var groups = [];
     scoped.forEach(function (r) {
       if (r.scope === 'silent') return;
-      if (mine && mine[r.post.key] === window.U1Scope.fingerprint(r.post) + '||' + (r.post.tagline || '') + '||' + (r.post.image || '')) return;
+      if (sameIn(baseUnits, r.post.key)) return;
       if (untouched(r.post.key)) return;
       var th = inferTheme(r.post.text, r.post.themeId, TH);
       var meta = TH[th] || { name: th, tagline: '', act: false };
@@ -164,7 +156,7 @@
     lanesDef.forEach(function (l) {
       if (l.id === 'parent') return;
       (((laneMap[l.id] || {}).posts) || []).forEach(function (p) {
-        if (mine && mine['lane|' + l.id + '|' + p.id] === JSON.stringify([p.date, p.note, p.trustLine, p.tagline, p.image, p.category])) return;
+        if (sameIn(baseUnits, window.U1Scope.laneKey(l.id, p.id))) return;
         if (untouched(window.U1Scope.laneKey(l.id, p.id))) return;
         // Lane grandfathering (2026-08-18): lane posts in the frozen baseline are
         // legacy like parent posts. Untouched -> silent, edited -> advise, new ->
@@ -567,7 +559,9 @@
     var plain = 'gate blocked their submit';
     if (!saved) return plain;
     if (rulesNewer(saved.rulesVersion, current)) return plain + ' (checked by newer rules than this page runs: reload)';
-    if (!saved.rulesVersion || rulesOlder(saved.rulesVersion, current)) return 'checked under an older rulebook, checking again';
+    // It does not say "checking again": this page cannot see whether the
+    // re-check ran (2026-12-04, the same fix as the panel note).
+    if (!saved.rulesVersion || rulesOlder(saved.rulesVersion, current)) return 'checked under an older rulebook, so not a current block; reload (Ctrl+F5) if it stays';
     var ra = saved.at && saved.at.seconds, pa = d && d.updatedAt && d.updatedAt.seconds;
     if (ra && pa && (pa - ra) > 2) return 'edited since the gate last checked it';
     var open = 0, blocks = 0;

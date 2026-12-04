@@ -391,5 +391,67 @@ t('submit: an editor who moves an old lane post to another lane is held on it', 
     && !/BLOCK/.test(said2) && !said2.includes(shown(OLD_MAIN)));
 }
 
+// ---- no edit is lost ----
+// Until 4 December 2026 the per-post publish compared only what a writer types. A lane post's
+// visual, date, tagline or category changed on its own, a slot's division, an event's type, or a
+// visual's size read as no change. Nothing was published for it, and with nothing else held the
+// draft was deleted, so the edit was gone and nobody was told. The rule now: every change an editor
+// makes either goes live or stays in their draft. These run the owner's Publish on a submitted draft.
+{
+  const stable = (v) => Array.isArray(v) ? '[' + v.map(stable).join(',') + ']'
+    : (v && typeof v === 'object') ? '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + stable(v[k])).join(',') + '}' : JSON.stringify(v === undefined ? null : v);
+  const IMG2 = IMG.replace('a.png', 'b.png');
+  const slot = (iso) => (st) => st.slotOverrides[iso];
+  const ev = (st) => st.triggeredEvents.find((e) => e.id === 'ev1');
+  const lane = (laneId, id) => (st) => st.lanes[laneId].posts.find((p) => p.id === id);
+  // [what, which post, the change, expected]: 'live' for a post the rules pass, 'held' for one
+  // they refuse, 'kept' where either is right as long as the edit survives.
+  const CASES = [
+    ['a U1 Main post\'s visual size alone', slot(T6_DAY), (o) => { o.imageMeta = { w: 1300, h: 900 }; }, 'live'],
+    ['a U1 Main post\'s division alone', slot(T6_DAY), (o) => { o.divisionId = 'water'; }, 'live'],
+    ['a lane post\'s visual alone', lane('water', 'w1'), (o) => { o.image = IMG2; }, 'live'],
+    ['a lane post\'s date alone', lane('water', 'w1'), (o) => { o.date = '2026-11-13'; }, 'live'],
+    ['a lane post\'s category alone', lane('water', 'w1'), (o) => { o.category = 'project'; }, 'live'],
+    ['a lane post\'s visual size alone', lane('water', 'w1'), (o) => { o.imageMeta = { w: 1300, h: 900 }; }, 'live'],
+    ['a lane post\'s tagline alone', lane('water', 'w1'), (o) => { o.tagline = ''; }, 'kept'],
+    ['an event\'s type alone', ev, (o) => { o.subtype = 'culture'; }, 'kept'],
+    ['an old U1 Main post\'s visual size alone', slot(OLD_MAIN), (o) => { o.imageMeta = { w: 1300, h: 900 }; }, 'held'],
+    ['an old event\'s visual size alone', ev, (o) => { o.imageMeta = { w: 1300, h: 900 }; }, 'held'],
+    ['an old lane post\'s visual alone', lane('consulting', 'c1'), (o) => { o.image = IMG2; }, 'held'],
+    ['an old lane post\'s date alone', lane('consulting', 'c1'), (o) => { o.date = '2026-08-27'; }, 'held'],
+  ];
+  for (const [what, pick, change, expected] of CASES) {
+    const draft = liveBoard(); change(pick(draft));
+    const pp = makePage({ live: liveBoard() });
+    pp.store.proposals.ed1 = { state: clone(draft), baseState: liveBoard(), submitted: true, l1: 'clean' };
+    const r = await outcome(pp.win.U1GateUI.publishPerPost(clone(draft), 'published from proposal by editor', 'ed1', 'editor@example.com', null)); await settle();
+    const nowLive = pp.published.length ? pp.published[pp.published.length - 1] : liveBoard();
+    const kept = pp.store.proposals.ed1;
+    const reached = stable(pick(nowLive) || null) === stable(pick(draft));
+    const inDraft = !!kept && !!kept.state && stable(pick(kept.state) || null) === stable(pick(draft));
+    t('no edit is lost: ' + what + ' either goes live or stays in the draft', r.ok && (reached || inDraft));
+    if (expected === 'live') t('no edit is lost: ' + what + ', on a post the rules pass, goes live and the draft closes', reached && !kept && pp.modals.length === 0);
+    if (expected === 'held') t('no edit is lost: ' + what + ', on a post the rules refuse, is held in the draft and not published', !reached && inDraft && kept.l1 === 'blocked');
+  }
+
+  // The same at submit: the editor's own starting calendar is compared whole, so a change to a
+  // post's visual size alone is that editor's work and is judged. The old submit comparison read
+  // the visual itself but not its size, and on a U1 Main post not its division either.
+  const withLane = (laneId, id, fn) => { const st = liveBoard(); fn(st.lanes[laneId].posts.find((p) => p.id === id)); return st; };
+  let sp = makePage({ live: liveBoard(), editor: { state: withLane('consulting', 'c1', (o) => { o.imageMeta = { w: 1300, h: 900 }; }), base: liveBoard() } });
+  sp.win.submitForApproval(); await settle();
+  t('submit button: a new visual size on an old lane post the rules refuse is judged, and stops the submit on that post',
+    sp.submitted.length === 0 && html(sp.modals[0]).includes(shown(OLD_LANE)) && !html(sp.modals[0]).includes(shown(OLD_MAIN)));
+  const mainSize = liveBoard(); mainSize.slotOverrides[OLD_MAIN].imageMeta = { w: 1300, h: 900 };
+  sp = makePage({ live: liveBoard(), editor: { state: mainSize, base: liveBoard() } });
+  sp.win.submitForApproval(); await settle();
+  t('submit button: a new visual size on an old U1 Main post the rules refuse is judged, and stops the submit on that post',
+    sp.submitted.length === 0 && html(sp.modals[0]).includes(shown(OLD_MAIN)) && !html(sp.modals[0]).includes(shown(OLD_LANE)));
+  const mainDiv = liveBoard(); mainDiv.slotOverrides[T6_DAY].divisionId = 'water';
+  sp = makePage({ live: liveBoard(), editor: { state: mainDiv, base: liveBoard() } });
+  sp.win.submitForApproval(); await settle();
+  t('submit button: a new division on a U1 Main post the rules pass goes in', sp.submitted.length === 1 && sp.submitted[0].l1 === 'clean');
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

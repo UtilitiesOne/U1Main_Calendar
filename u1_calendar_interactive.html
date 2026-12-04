@@ -2748,6 +2748,13 @@ function openPostEditor(slot) {
     trustLine: slot.trustLine || '',
     image: slot.image || ''
   };
+  // What the form held when it opened (2026-12-04). Save compares against it,
+  // so a Save with no edit writes nothing. Writing the whole form back every
+  // time rewrote posts nobody had touched: it dropped the visual's recorded
+  // size, which switches off the gate's size and length checks on that post,
+  // and it wrote the theme's default TRUST line and an empty division into
+  // posts that had neither.
+  const opened = Object.assign({}, buf);
 
   const themeOpts = THEMES.map(t => `<option value="${t.id}" ${buf.themeId === t.id ? 'selected' : ''}>${escapeHtml(t.name)} (${t.behavior})</option>`).join('');
   const divOpts = `<option value="" ${!buf.divisionId ? 'selected' : ''}>U1 · company-wide / cross-divisional (no specific division)</option>`
@@ -2797,9 +2804,9 @@ function openPostEditor(slot) {
       <button type="button" id="pe-img-clear" style="margin-left:10px; font-family:inherit; font-size:12px; padding:6px 12px; border:1.5px solid var(--rule); border-radius:5px; background:white; cursor:pointer;">Remove visual</button>
       <div class="pe-hint" id="pe-img-status">PNG or JPG up to 10MB, or MP4, MOV or WebM up to 200MB and 3 minutes. It uploads to the shared library and the link saves with the post.</div></div>
     <div class="pe-field"><label class="pe-fl">Post body · what this post says</label>
-      <textarea id="pe-note" placeholder="Write the post body here.">${escapeHtml(buf.note)}</textarea></div>
+      <textarea id="pe-note" placeholder="Write the post body here.">\n${escapeHtml(buf.note)}</textarea></div>
     <div class="pe-field"><label class="pe-fl">Layer 2 · TRUST line (writer-authored)</label>
-      <textarea id="pe-trust" placeholder="Name 1 or 2 TRUST values that fit this post.">${escapeHtml(buf.trustLine)}</textarea></div>
+      <textarea id="pe-trust" placeholder="Name 1 or 2 TRUST values that fit this post.">\n${escapeHtml(buf.trustLine)}</textarea></div>
     <div class="pe-field" id="pe-close-wrap">${bodyCloseFieldHtml()}</div>
   `;
 
@@ -2847,24 +2854,32 @@ function openPostEditor(slot) {
   document.getElementById('pe-cancel').onclick = closePE;
   document.getElementById('pe-save').onclick = () => {
     const themeDefaultTag = ((THEMES.find(t => t.id === buf.themeId) || {}).tagline) || '';
+    // An upload or a Remove puts imageMeta on the buffer; nothing else does.
+    const visualTouched = ('imageMeta' in buf) || buf.image !== opened.image;
+    // Nothing changed: nothing is written, and the post stays exactly as stored.
+    if (!visualTouched && Object.keys(opened).every(f => buf[f] === opened[f])) { closePE(); return; }
     const applyContent = (ov) => {
       ov.themeId = buf.themeId;
       ov.divisionId = buf.divisionId || '';
       ov.note = buf.note;
       ov.trustLine = buf.trustLine;
       if (buf.tagline === themeDefaultTag) { delete ov.tagline; } else { ov.tagline = buf.tagline; }
-      if (buf.image) { ov.image = buf.image; } else { delete ov.image; }
-      if (buf.image && buf.imageMeta) { ov.imageMeta = buf.imageMeta; } else { delete ov.imageMeta; }
+      // The visual and its recorded size change together, and only when the
+      // person uploaded or removed one. Otherwise the stored size stays.
+      if (visualTouched) {
+        if (buf.image) { ov.image = buf.image; } else { delete ov.image; }
+        if (buf.image && buf.imageMeta) { ov.imageMeta = buf.imageMeta; } else { delete ov.imageMeta; }
+      }
       return ov;
     };
     if (kind === 'event') {
       const idx = state.triggeredEvents.findIndex(e => e.id === slot.id);
       if (idx >= 0) {
-        const ev = { id: slot.id, date: buf.date, themeId: buf.themeId, divisionId: buf.divisionId || '', trustLine: buf.trustLine, note: buf.note };
-        if (slot.subtype) ev.subtype = slot.subtype;
-        if (buf.tagline !== themeDefaultTag) ev.tagline = buf.tagline;
-        if (buf.image) ev.image = buf.image;
-        if (buf.image && buf.imageMeta) ev.imageMeta = buf.imageMeta;
+        // Starts from the stored event, so what this form does not show (its
+        // type, its visual's size) survives the save.
+        const ev = applyContent(Object.assign({}, state.triggeredEvents[idx]));
+        ev.id = slot.id;
+        ev.date = buf.date;
         state.triggeredEvents[idx] = ev;
       }
     } else if (kind === 'spotlight') {
@@ -3849,9 +3864,9 @@ function openLanePostEditor(laneId, postId) {
     '<button type="button" id="lpe-img-clear" style="margin-left:10px; font-family:inherit; font-size:12px; padding:6px 12px; border:1.5px solid var(--rule); border-radius:5px; background:white; cursor:pointer;">Remove visual</button>' +
     '<div class="pe-hint" id="lpe-img-status">PNG or JPG up to 10MB, or MP4, MOV or WebM up to 200MB and 3 minutes. Uploads to the shared library.</div></div>' +
     '<div class="pe-field"><label class="pe-fl">Post body · the division speaks, collective we</label>' +
-    '<textarea id="lpe-note" placeholder="Write the post body here. Close on the signature.">' + escapeHtml(buf.note) + '</textarea></div>' +
+    '<textarea id="lpe-note" placeholder="Write the post body here. Close on the signature.">\n' + escapeHtml(buf.note) + '</textarea></div>' +
     '<div class="pe-field"><label class="pe-fl">Layer 2 · TRUST line (writer-authored)</label>' +
-    '<textarea id="lpe-trust" placeholder="Name 1 or 2 TRUST values that fit this post.">' + escapeHtml(buf.trustLine) + '</textarea></div>' +
+    '<textarea id="lpe-trust" placeholder="Name 1 or 2 TRUST values that fit this post.">\n' + escapeHtml(buf.trustLine) + '</textarea></div>' +
     '<div class="pe-field"><label class="pe-fl">Body close (locked)</label>' +
     '<div class="pe-locked">We don\'t overpromise. We overdeliver.</div></div>' +
     (existing && canEdit ? '<button id="lpe-delete" style="border:1.5px solid #b3261e; color:#b3261e; background:#fff; border-radius:6px; padding:8px 14px; font-family:inherit; font-size:12.5px; font-weight:600; cursor:pointer;">Delete this post</button>' : '');
@@ -3865,6 +3880,14 @@ function openLanePostEditor(laneId, postId) {
     document.getElementById('lpe-cat').addEventListener(ev, e => { buf.category = e.target.value; });
     document.getElementById('lpe-note').addEventListener(ev, e => { buf.note = e.target.value; });
     document.getElementById('lpe-trust').addEventListener(ev, e => { buf.trustLine = e.target.value; });
+  });
+  // What the form showed when it opened (2026-12-04). Save takes a field from
+  // the form only when it differs from this, and writes nothing when no field
+  // does. Reading every field back on every Save rewrote posts nobody touched.
+  const shownAtOpen = {};
+  [['date', 'lpe-date'], ['category', 'lpe-cat'], ['note', 'lpe-note'], ['trustLine', 'lpe-trust']].forEach(([f, id]) => {
+    const el = document.getElementById(id);
+    shownAtOpen[f] = el ? el.value : undefined;
   });
   const fileEl = document.getElementById('lpe-img-file');
   if (fileEl) fileEl.addEventListener('change', function () {
@@ -3906,14 +3929,16 @@ function openLanePostEditor(laneId, postId) {
     if (!canEdit) { alert('You are viewing the live calendar. Enter Propose changes first; nothing was saved.'); closeLPE(); return; }
     // Save-time read of every field (bug fix 2026-08-10, caught live by Alex): a date
     // edited without a change event firing was silently lost. The DOM is the truth at save.
-    const dEl = document.getElementById('lpe-date');
-    if (dEl && dEl.value) buf.date = dEl.value;
-    const cEl = document.getElementById('lpe-cat');
-    if (cEl && cEl.value) buf.category = cEl.value;
-    const nEl = document.getElementById('lpe-note');
-    if (nEl) buf.note = nEl.value;
-    const tEl = document.getElementById('lpe-trust');
-    if (tEl) buf.trustLine = tEl.value;
+    // A field the person left as it was keeps its stored value (2026-12-04).
+    [['date', 'lpe-date'], ['category', 'lpe-cat'], ['note', 'lpe-note'], ['trustLine', 'lpe-trust']].forEach(([f, id]) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (existing && el.value === shownAtOpen[f]) { buf[f] = existing[f]; return; }
+      if ((f === 'date' || f === 'category') && !el.value) return;
+      buf[f] = el.value;
+    });
+    // Nothing changed: nothing is written, and the post stays exactly as stored.
+    if (existing && JSON.stringify(buf) === JSON.stringify(existing)) { closeLPE(); return; }
     if (!String(buf.note || '').trim()) { alert('The post body is empty.'); return; }
     const dup = findLaneDuplicate(lane.id, buf.id, buf.note);
     if (dup) {

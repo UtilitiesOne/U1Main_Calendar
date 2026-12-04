@@ -1007,8 +1007,10 @@
         return Promise.reject(new Error('publish cancelled: gate error, not confirmed'));
       }
       if (res.canSubmit) return orig.apply(self, args);
-      // Should not happen: publishPerPost only ever sends content it has
-      // already gated clean. If this fires, something disagrees with itself,
+      // A version restore lands here whenever it brings back a post the
+      // current rules refuse: the restore has no gate of its own. From
+      // publishPerPost it should never fire, since that path sends only what
+      // it already gated clean; if it does, something disagrees with itself,
       // and that is worth a loud modal, not a silent false success.
       return new Promise(function (resolve, reject) {
         showAdvisory(res, function (force) {

@@ -128,9 +128,9 @@
     // re-check is skipped when it cannot run, and the first wording claimed it
     // anyway. This says what is true either way and what to do if it stays.
     return hasDraft
-      ? 'This list was checked under an older version of the brand rules, so nothing below is a current block. ' +
-        'This page checks old lists again when it loads. If this one is still here after a few seconds, the ' +
-        'check could not run: reload the page.'
+      ? 'This list was checked under an older version of the brand rules, so nothing below is blocking a post ' +
+        'right now. This page checks old lists again when it loads. If this one is still here after a few ' +
+        'seconds, the check did not run: reload the page (Ctrl+F5).'
       : 'This list was checked under an older version of the brand rules, and the draft it describes is no ' +
         'longer there. Nothing below is holding a post.';
   }

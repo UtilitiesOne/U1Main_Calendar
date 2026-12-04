@@ -83,13 +83,15 @@ function fakeDocument() {
 const press = (modal, which) => { if (modal) modal.handlers.click({ target: { getAttribute: (n) => (n === 'data-x' ? which : null) } }); };
 const html = (modal) => (modal ? modal.innerHTML : '');
 
-function makePage({ live, liveLoaded = true, whenNotLoaded }) {
+// editor: when given, the page is an editor's own, with { state, base }: the draft being edited
+// and the calendar that editor started from. The submit button is then real and can be pressed.
+function makePage({ live, liveLoaded = true, whenNotLoaded, editor }) {
   const win = {};
   for (const f of ['u1_gate.js', 'u1_scope.js', 'u1_baseline.js']) new Function('window', src(f))(win);
   const LANES = [...app.matchAll(/\{ id: '(\w+)',\s+name: '([^']+)',\s+color: '[^']+', tag: '([^']+)' \}/g)].map((m) => ({ id: m[1], name: m[2], tag: m[3] }));
   const themes = [...app.matchAll(/\{ id: '(t\d)', num: \d, name: '([^']+)',[^}]*?tagline: '([^']*)'([^}]*)\}/g)]
     .map((m) => ({ id: m[1], name: m[2], tagline: m[3], bodyActivationRequired: /bodyActivationRequired: true/.test(m[4]) }));
-  const store = { proposals: {}, reviews: {} }, overrides = [], published = [], asked = [];
+  const store = { proposals: {}, reviews: {} }, overrides = [], published = [], asked = [], submitted = [];
   const docRef = (coll, id) => ({
     get: async () => ({ exists: !!(store[coll] && id in store[coll]), data: () => clone(store[coll][id]) }),
     set: async (data) => { store[coll][id] = clone(data); }, update: async (data) => { Object.assign(store[coll][id] || {}, clone(data)); },
@@ -102,13 +104,15 @@ function makePage({ live, liveLoaded = true, whenNotLoaded }) {
   win.liveOrDefault = () => win.__liveState || clone(whenNotLoaded || emptyBoard());
   // The page's publish, which the review script wraps: the write to live itself.
   win.guardedPublish = async (stateObj) => { published.push(clone(stateObj)); win.__liveState = clone(stateObj); win.__liveVersion += 1; return win.__liveVersion; };
-  win.submitForApproval = () => {};
+  // The app's own submit, which the review script wraps: what it saw is recorded.
+  win.submitForApproval = () => { submitted.push(clone(fbObj)); };
   const document = fakeDocument();
-  const user = { uid: 'owner', email: 'owner@example.com', isOwner: true };
+  const user = editor ? { uid: 'ed1', email: 'editor@example.com' } : { uid: 'owner', email: 'owner@example.com', isOwner: true };
+  const fbObj = editor ? { user, isOwner: false, editing: true, baseState: clone(editor.base) } : { user, isOwner: true, editing: false };
   new Function('window', 'document', 'firebase', 'FIREBASE_ON', 'fb', 'LANES', 'BRAND_CONFIG', 'state', 'fbClone', 'guardedPublish', 'confirm',
-    uiSrc)(win, document, { firestore }, true, { user, isOwner: true, editing: false }, LANES, { themes }, clone(live), clone,
+    uiSrc)(win, document, { firestore }, true, fbObj, LANES, { themes }, clone(editor ? editor.state : live), clone,
     (...a) => win.guardedPublish(...a), (msg) => { asked.push(msg); return false; });
-  return { win, published, overrides, asked, modals: document.modals };
+  return { win, published, overrides, asked, modals: document.modals, submitted, store, fb: fbObj };
 }
 const settle = () => new Promise((r) => setTimeout(r, 15));
 const blocksIn = (res) => res.groups.flatMap((g) => g.items.filter((i) => i.level === 'BLOCK').map((i) => g.date + ' ' + i.rule)).sort();
@@ -345,6 +349,47 @@ for (const [unit, iso, pick, fields] of [
 const movedAtSubmit = atSubmit(changed((c) => { c.lanes.water.posts.push(c.lanes.consulting.posts.pop()); }));
 t('submit: an editor who moves an old lane post to another lane is held on it', about(movedAtSubmit, OLD_LANE)
   && !about(movedAtSubmit, OLD_MAIN) && !about(movedAtSubmit, OLD_EVENT));
+
+// ---- the submit button ----
+// The cases above call the gate's evaluate with a base, which holds the rule and not the wiring.
+// A second review on 4 December changed the one line in the submit wrapper that hands the editor's
+// starting calendar to the gate, and every suite still passed while a real unchanged draft came
+// back "14 things to fix first". These press the button the editor presses.
+{
+  const withPost = (iso, tags) => { const s = liveBoard(); s.slotOverrides[iso] = post(tags); return s; };
+  let ep = makePage({ live: liveBoard(), editor: { state: withPost('2026-12-03', CLEAN), base: liveBoard() } });
+  ep.win.submitForApproval(); await settle();
+  // The post raises a warning, so the editor gets the after-submit note. It must hold nothing back
+  // and say nothing about the old posts.
+  const note1 = html(ep.modals[0]);
+  t('submit button: a clean post added beside the old posts goes in', ep.submitted.length === 1);
+  t('submit button: the note after it blocks nothing and names only the new post', /Nothing here blocked it/.test(note1)
+    && !/BLOCK/.test(note1) && note1.includes(shown('2026-12-03')) && ![OLD_MAIN, OLD_LANE, OLD_EVENT].some((d) => note1.includes(shown(d))));
+  t('submit button: the draft is stamped clean before the app writes it', ep.submitted.length === 1 && ep.submitted[0].l1 === 'clean');
+  t('submit button: the stage stamp on the draft says clean', !!ep.store.proposals.ed1 && ep.store.proposals.ed1.l1 === 'clean');
+  t('submit button: the review list it writes holds no block', !!ep.store.reviews.auto_ed1 && ep.store.reviews.auto_ed1.counts && ep.store.reviews.auto_ed1.counts.block === 0);
+
+  ep = makePage({ live: liveBoard(), editor: { state: liveBoard(), base: liveBoard() } });
+  ep.win.submitForApproval(); await settle();
+  t('submit button: a draft identical to where the editor started goes in, old posts and all', ep.modals.length === 0 && ep.submitted.length === 1 && ep.submitted[0].l1 === 'clean');
+
+  ep = makePage({ live: liveBoard(), editor: { state: withPost('2026-12-04', BANNED), base: liveBoard() } });
+  ep.win.submitForApproval(); await settle();
+  const said = html(ep.modals[0]);
+  t('submit button: a banned tag the editor added stops the submit', ep.modals.length === 1 && ep.submitted.length === 0);
+  t('submit button: the modal names the editor\'s own post', said.includes(shown('2026-12-04')));
+  t('submit button: the modal names none of the old posts', ![OLD_MAIN, OLD_LANE, OLD_EVENT].some((d) => said.includes(shown(d))));
+
+  // The editor's starting calendar, not live, is what the gate skips against. An editor working
+  // from an older start carries the old posts as they were; if the owner has since changed one of
+  // them on live, that post is still not this editor's work and must not hold their submit.
+  const liveNow = liveBoard(); liveNow.slotOverrides[OLD_MAIN] = post(CLEAN);
+  ep = makePage({ live: liveNow, editor: { state: withPost('2026-12-05', CLEAN), base: liveBoard() } });
+  ep.win.submitForApproval(); await settle();
+  const said2 = html(ep.modals[0]);
+  t('submit button: a post the owner changed on live since the editor started does not hold the editor', ep.submitted.length === 1
+    && !/BLOCK/.test(said2) && !said2.includes(shown(OLD_MAIN)));
+}
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

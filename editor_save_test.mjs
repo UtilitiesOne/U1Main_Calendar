@@ -119,21 +119,27 @@ function makePage(state) {
     saveState: () => { log.saves++; }, pushProposalNow: () => { log.pushes++; }, renderAll: () => {}, renderLaneTabs: () => {}, renderLaneView: () => {},
     getAllSlotsForMonth: () => [], openDetailPanel: () => {}, findLaneDuplicate: () => null, laneDuplicateMessage: () => '',
     alert: (m) => { log.alerts.push(String(m)); }, confirm: () => true,
+    ROTATION_ORDER: BRAND_CONFIG.rotationOrder, DIVISION_DEFAULT_THEME: BRAND_CONFIG.unitDefaultTheme,
   };
-  const code = ['escapeHtml', 'isCultureTheme', 'isoDate', 'isoMonth', 'parseISO', 'laneById', 'buildSlot', 'generateTriggeredSlots', 'openPostEditor', 'openLanePostEditor']
-    .map(grab).join('\n') + '\nreturn { buildSlot, generateTriggeredSlots, openPostEditor, openLanePostEditor };';
+  // The slots come from the page's own slot builders, so a change in how the page builds a slot
+  // reaches this suite. The planning window is fixed in BRAND_CONFIG, so they are the same every run.
+  const code = ['escapeHtml', 'isCultureTheme', 'isoDate', 'isoMonth', 'parseISO', 'startOfDay', 'addDays', 'monthOffset',
+    'countWedFriSlotsInMonth', 'countMondaysFromAnchorBefore', 'getUnitsPausedForMonth', 'getDivisionalQueueForMonth', 'laneById', 'buildSlot',
+    'generateScheduledSlots', 'generateTriggeredSlots', 'openPostEditor', 'openLanePostEditor'].map(grab).join('\n')
+    + '\nconst TODAY = startOfDay(BRAND_CONFIG.window.anchorDate); const WINDOW_END = addDays(TODAY, BRAND_CONFIG.window.days);'
+    + '\nconst TODAY_MONTH_ISO = isoMonth(TODAY);'
+    + '\nreturn { buildSlot, generateScheduledSlots, generateTriggeredSlots, openPostEditor, openLanePostEditor };';
   const names = Object.keys(stubs);
   const api = new Function(...names, code)(...names.map((n) => stubs[n]));
   const fire = (id, type) => (els[id].handlers[type] || []).forEach((fn) => fn({ target: els[id] }));
   const type = (id, value) => { els[id].value = value; fire(id, 'input'); fire(id, 'change'); };
   return { api, els, log, fire, type, save: () => els['pe-save'].onclick() };
 }
-// The slot the page builds for a U1 Main post, as generateScheduledSlots maps a stored override.
-const mainSlot = (pg, st, date, divDefault) => {
-  const o = st.slotOverrides[date] || {};
-  return pg.api.buildSlot({ date, channel: 'u1-main', divisionId: ('divisionId' in o) ? o.divisionId : (divDefault || null),
-    themeId: o.themeId || 't5', isSpotlight: false, isTriggered: false, contentNote: o.note || null,
-    trustLineOverride: o.trustLine || '', taglineOverride: ('tagline' in o) ? o.tagline : undefined, image: ('image' in o) ? o.image : null });
+// The slot the page itself builds for a U1 Main date, from its stored override if there is one.
+const mainSlot = (pg, st, date) => {
+  const s = pg.api.generateScheduledSlots(date.slice(0, 7)).find((x) => x.date === date);
+  if (!s) throw new Error('the page builds no U1 Main slot on ' + date);
+  return s;
 };
 const eventSlot = (pg, id) => { const e = pg.api.generateTriggeredSlots.call(null, '2026-09'); return e.find((s) => s.id === id); };
 
@@ -218,6 +224,61 @@ pg.els['lpe-date'].value = '2026-09-11'; pg.save();
 a = st.lanes.water.posts[0];
 t('lane editor: a date changed alone is saved, and nothing else moves', a.date === '2026-09-11'
   && JSON.stringify(Object.assign({}, a, { date: null })) === JSON.stringify(Object.assign({}, before.lanes.water.posts[0], { date: null })));
+
+// ---- every control saves its own edit, and only that ----
+// A review on 5 Dec 2026 narrowed the full editor's "nothing changed" check to the note and TRUST
+// line, made the lane editor keep the stored category, and made an event keep its old date. All
+// three passed every suite while dropping real edits in a browser. These press each control alone.
+const pick = (pg, id, value) => { pg.els[id].value = value; pg.fire(id, 'change'); };
+const only = (after, before, field) => JSON.stringify(Object.assign({}, after, { [field]: null })) === JSON.stringify(Object.assign({}, before, { [field]: null }));
+for (const [what, id, value, field, expect] of [
+  ['the theme picker', 'pe-theme', 't1', 'themeId', 't1'],
+  ['the division picker', 'pe-div', 'water', 'divisionId', 'water'],
+  ['the tagline picker', 'pe-tag', 'Built to Hold.', 'tagline', 'Built to Hold.'],
+]) {
+  st = board(); before = clone(st); pg = makePage(st);
+  pg.api.openPostEditor(mainSlot(pg, st, '2026-09-02'));
+  pick(pg, id, value); pg.save();
+  a = st.slotOverrides['2026-09-02'];
+  t('full editor: ' + what + ' alone is saved on a U1 Main post', a[field] === expect && pg.log.saves === 1);
+  t('full editor: ' + what + ' alone keeps the note, the visual and its size', a.note === before.slotOverrides['2026-09-02'].note
+    && a.image === IMG && JSON.stringify(a.imageMeta) === JSON.stringify(SIZE));
+}
+st = board(); pg = makePage(st);
+pg.api.openPostEditor(mainSlot(pg, st, '2026-09-02'));
+pick(pg, 'pe-theme', 't7'); pg.save();
+t('full editor: switching a post to U1 Culture is saved', st.slotOverrides['2026-09-02'].themeId === 't7');
+
+st = board(); before = clone(st); pg = makePage(st);
+pg.api.openPostEditor(eventSlot(pg, 'ev1'));
+pick(pg, 'pe-date-input', '2026-09-10'); pg.save();
+a = st.triggeredEvents[0];
+t('full editor: an event moved to another date is saved there, and nothing else moves', a.date === '2026-09-10' && a.id === 'ev1' && only(a, before.triggeredEvents[0], 'date'));
+for (const [what, id, value, field] of [['division', 'pe-div', 'water', 'divisionId'], ['theme', 'pe-theme', 't2', 'themeId']]) {
+  st = board(); before = clone(st); pg = makePage(st);
+  pg.api.openPostEditor(eventSlot(pg, 'ev1'));
+  pick(pg, id, value); pg.save();
+  a = st.triggeredEvents[0];
+  t('full editor: an event\'s ' + what + ' alone is saved, with its type and visual size kept', a[field] === value
+    && a.subtype === 'company-industry' && JSON.stringify(a.imageMeta) === JSON.stringify(SIZE));
+}
+
+// A slot with nothing stored yet. Opening it and pressing Save made a new, empty post on the page
+// Pages served on 4 Dec: 19 of them on live v145.
+st = board(); before = clone(st); pg = makePage(st);
+pg.api.openPostEditor(mainSlot(pg, st, '2026-09-04'));
+pg.save();
+t('full editor: Save with no edit on an empty slot creates no post', !('2026-09-04' in st.slotOverrides) && pg.log.saves === 0);
+pg = makePage(st);
+pg.api.openPostEditor(mainSlot(pg, st, '2026-09-04'));
+pg.type('pe-note', 'Crews energized the new feeder.'); pg.save();
+t('full editor: a note written on an empty slot is saved as a post', (st.slotOverrides['2026-09-04'] || {}).note === 'Crews energized the new feeder.');
+
+st = board(); before = clone(st); pg = makePage(st);
+pg.api.openLanePostEditor('water', 'w1');
+pick(pg, 'lpe-cat', 'people'); pg.save();
+a = st.lanes.water.posts[0];
+t('lane editor: a category changed alone is saved, and nothing else moves', a.category === 'people' && only(a, before.lanes.water.posts[0], 'category'));
 
 // None of the next four is in the live calendar on 4 Dec 2026. They hold what the fix promises
 // whatever an editor pastes in later.

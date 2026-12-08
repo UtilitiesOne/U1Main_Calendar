@@ -173,6 +173,21 @@ t('singular reads correctly', /REMOVES 1 item from/.test(DW.deletionWarning({
   baseState: baseThree,
   state: st({ '2026-09-10': post('Original.'), '2026-09-11': post('Untouched.') }) })));
 
+// A move is named as a move. An event's key carries its date, so a moved event is a removal plus
+// an arrival underneath; since 2026-12-08 the old date comes off live only when the new date
+// publishes, so calling it a removal would tell the owner the opposite of what happens.
+const evBoard = (events) => ({ slotOverrides: {}, triggeredEvents: events, lanes: {} });
+const expo = (date) => ({ id: 'e-expo', date, themeId: 't7', note: 'U1: Expo. Meet us on site.' });
+const fair = (date) => ({ id: 'e-fair', date, themeId: 't7', note: 'U1: Job fair. Come and talk to the crews.' });
+w.__liveState = evBoard([expo('2026-09-15'), fair('2026-09-20')]);
+const mmsg = DW.deletionWarning({ baseState: evBoard([expo('2026-09-15'), fair('2026-09-20')]), state: evBoard([expo('2026-12-15'), fair('2026-09-20')]) });
+t('a moved event is not reported as a removal', !/REMOVES/.test(mmsg));
+t('a moved event is named as a move, from its old date to its new one', /MOVES 1 item on the live calendar/.test(mmsg) && /event on 2026-09-15, to 2026-12-15/.test(mmsg));
+t('it says a held move stays live where it is', /If the new place is held, the post stays live where it is now/.test(mmsg));
+const bmsg = DW.deletionWarning({ baseState: evBoard([expo('2026-09-15'), fair('2026-09-20')]), state: evBoard([expo('2026-12-15')]) });
+t('a move and a deletion in one draft are told apart', /REMOVES 1 item from/.test(bmsg) && /event on 2026-09-20/.test(bmsg) && /MOVES 1 item/.test(bmsg));
+w.__liveState = baseThree;
+
 // One preamble, so a warning cannot be wired to one publish button and
 // forgotten on the other.
 t('the preamble combines conflicts and deletions',

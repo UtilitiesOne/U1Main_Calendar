@@ -4646,24 +4646,45 @@ function renderProposalList() {
        "and delete six division posts". */
     var deletionWarning = function (d) {
       if (!window.U1Scope || !window.U1Scope.diffAgainstLive) return '';
-      var dels;
+      var dels, moves, all;
       try {
         var merged = mergeOntoLive(window.liveOrDefault(), d.baseState, d.state);
-        dels = window.U1Scope.diffAgainstLive(merged, window.liveOrDefault())
-                 .filter(function (c) { return c.removed; });
+        all = window.U1Scope.diffAgainstLive(merged, window.liveOrDefault());
+        // A move is a removal plus an arrival of the same post, and the old place
+        // comes off live only when the new one publishes (2026-12-08). So a move
+        // is named as a move, not as a removal. With nothing passed, heldMoves
+        // returns the old half of every move in the draft.
+        var moved = window.U1Scope.heldMoves ? window.U1Scope.heldMoves(all, {}) : {};
+        dels = all.filter(function (c) { return c.removed && !moved[c.key]; });
+        moves = all.filter(function (c) { return c.removed && moved[c.key]; });
       } catch (e) {
         console.error('deletion check failed:', e && e.message);
         return '';
       }
-      if (!dels.length) return '';
-      var named = dels.map(function (c) {
-        return '  - ' + (c.kind === 'lane' ? (c.laneId + ' lane post')
-                       : c.kind === 'event' ? ('event on ' + (c.date || '?'))
-                       : ('post on ' + (c.date || '?')));
-      }).join('\n');
-      return 'REMOVES ' + dels.length + ' item' + (dels.length === 1 ? '' : 's')
-           + ' from the live calendar:\n\n' + named
-           + '\n\nThe brand gate does not check removals, so nothing else will stop these.\n\n';
+      var place = function (c) {
+        return c.kind === 'lane' ? (c.laneId + ' lane post')
+             : c.kind === 'event' ? ('event on ' + (c.date || '?'))
+             : ('post on ' + (c.date || '?'));
+      };
+      var arrival = function (c) {
+        var id = c.live && c.live.obj && c.live.obj.id;
+        var to = all.filter(function (x) {
+          return !x.removed && x.kind === c.kind && x.candidate && x.candidate.obj && x.candidate.obj.id === id;
+        })[0];
+        return !to ? '?' : (c.kind === 'lane' ? ('the ' + to.laneId + ' lane') : (to.date || '?'));
+      };
+      var out = '';
+      if (dels.length) {
+        out += 'REMOVES ' + dels.length + ' item' + (dels.length === 1 ? '' : 's')
+             + ' from the live calendar:\n\n' + dels.map(function (c) { return '  - ' + place(c); }).join('\n')
+             + '\n\nThe brand gate does not check removals, so nothing else will stop these.\n\n';
+      }
+      if (moves.length) {
+        out += 'MOVES ' + moves.length + ' item' + (moves.length === 1 ? '' : 's') + ' on the live calendar:\n\n'
+             + moves.map(function (c) { return '  - ' + place(c) + ', to ' + arrival(c); }).join('\n')
+             + '\n\nIf the new place is held, the post stays live where it is now.\n\n';
+      }
+      return out;
     };
 
     /* One preamble, so neither warning can be added to one publish route and

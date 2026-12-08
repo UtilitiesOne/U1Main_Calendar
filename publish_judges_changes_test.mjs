@@ -483,6 +483,16 @@ t('submit: an editor who moves an old lane post to another lane is held on it', 
   draft.triggeredEvents.find((e) => e.id === 'ev2').date = '2026-12-16';
   x = await publishDraft(live, draft);
   t('move: an event the rules pass moves to its new date, once', JSON.stringify(evAt(x.now, 'ev2')) === JSON.stringify(['2026-12-16']) && !x.pp.store.proposals.ed1);
+  t('move: a move that goes through counts as one published change', x.r.ok && x.r.v.publishedCount === 1);
+
+  // A held move next to a clean change: the clean change goes live and counts, the move counts nothing.
+  live = liveBoard(); draft = liveBoard();
+  draft.triggeredEvents[0].date = '2026-12-15';
+  draft.slotOverrides['2026-12-03'] = post(CLEAN);
+  x = await publishDraft(live, draft);
+  t('held move beside a clean post: the clean post goes live, the event stays on its old date', !!x.now.slotOverrides['2026-12-03']
+    && JSON.stringify(evAt(x.now, 'ev1')) === JSON.stringify([OLD_EVENT]));
+  t('held move beside a clean post: one change is counted as published, one as held', x.r.ok && x.r.v.publishedCount === 1 && x.r.v.held.length === 1);
 
   // A deletion is still a deletion, even of a post the rules would refuse today.
   live = liveBoard(); draft = liveBoard();

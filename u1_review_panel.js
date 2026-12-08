@@ -8,7 +8,7 @@
   var STATE = { reviews: [], open: false, unsub: null, status: 'starting', error: null,
                 lastUpdate: 0, retryDelay: 0, retryTimer: null,
                 proposals: {}, punsub: null, drafts: {}, draftsLoaded: false };
-  var PANEL_VERSION = "4.6";
+  var PANEL_VERSION = "4.7";
 
   // The app declares `let fb = {...}` at script top level. A top-level `let` is a global
   // LEXICAL binding, not a property of window, so `window.fb` is undefined forever and
@@ -207,7 +207,10 @@
     body.innerHTML = STATE.reviews.map(function (r, ri) {
       var who = r.reviewer === 'auto' ? 'Brand gate'
               : r.reviewer === 'claude' ? 'Editorial review'
-              : r.reviewer === 'alex' ? 'Alex' : String(r.reviewer || '');
+              : r.reviewer === 'alex' ? 'Alex'
+              // The safety read (2026-12-08): the 18 safety checks run over each new
+              // visual on Alex's machine. Advisory, it never blocks a submit or a publish.
+              : r.reviewer === 'safety' ? 'Safety read (advisory, never blocks)' : String(r.reviewer || '');
       var head = '<div class="u1rp-meta">' + esc(who) +
         (r.level ? ' &middot; level ' + esc(r.level) : '') +
         (when(r.at) ? ' &middot; ' + esc(when(r.at)) : '') +

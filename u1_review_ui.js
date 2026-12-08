@@ -914,7 +914,9 @@
     var toPublish = window.U1Scope.applySelectedChanges(live, changes, passKeys);
     var nothingChanged = JSON.stringify(toPublish) === JSON.stringify(live);
 
-    var result = { publishedCount: changes.length - held.length, held: held, published: !nothingChanged };
+    // The old half of a held move stays live with it, so it is not counted as published.
+    var waiting = Object.keys(window.U1Scope.heldMoves ? window.U1Scope.heldMoves(changes, passKeys) : {}).length;
+    var result = { publishedCount: changes.length - held.length - waiting, held: held, published: !nothingChanged };
 
     var afterPublish = function () {
       // The proposal doc is kept alive only when real work is still held; a

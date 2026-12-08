@@ -453,5 +453,66 @@ t('submit: an editor who moves an old lane post to another lane is held on it', 
   t('submit button: a new division on a U1 Main post the rules pass goes in', sp.submitted.length === 1 && sp.submitted[0].l1 === 'clean');
 }
 
+// ---- a held move stays where it was ----
+// An event's key carries its date and a lane post's key carries its lane, so a move is a removal
+// plus an addition under the same id. Until 8 December 2026 the removal always went through, so
+// when the addition was held the post left live altogether: an event moved to a date with a
+// problem on it vanished from the calendar. A review of 6018ad8 found it on 5 December; the page
+// served before then did the same.
+{
+  const evAt = (st, id) => st.triggeredEvents.filter((e) => e.id === id).map((e) => e.date);
+  const laneOf = (st, id) => Object.keys(st.lanes).filter((l) => (st.lanes[l].posts || []).some((p) => p.id === id));
+  const publishDraft = async (live, draft) => {
+    const pp = makePage({ live });
+    pp.store.proposals.ed1 = { state: clone(draft), baseState: clone(live), submitted: true, l1: 'clean' };
+    const r = await outcome(pp.win.U1GateUI.publishPerPost(clone(draft), 'published from proposal by editor', 'ed1', 'editor@example.com', null)); await settle();
+    return { r, pp, now: pp.published.length ? pp.published[pp.published.length - 1] : clone(live) };
+  };
+  const withClean = () => { const s = liveBoard(); s.triggeredEvents.push(Object.assign({ id: 'ev2', date: '2026-11-20' }, post(CLEAN))); return s; };
+
+  // An old event moved to a new date. At its new date the rules refuse it, so the move is held.
+  let live = liveBoard(), draft = liveBoard();
+  draft.triggeredEvents[0].date = '2026-12-15';
+  let x = await publishDraft(live, draft);
+  t('held move: an event moved to a date the rules refuse stays live on its old date', JSON.stringify(evAt(x.now, 'ev1')) === JSON.stringify([OLD_EVENT]));
+  t('held move: the move is held in the editor\'s draft, at the new date', !!x.pp.store.proposals.ed1 && JSON.stringify(evAt(x.pp.store.proposals.ed1.state, 'ev1')) === JSON.stringify(['2026-12-15']));
+  t('held move: nothing is counted as published', x.r.ok && x.r.v.publishedCount === 0 && x.r.v.held.length === 1);
+
+  // A clean event moved. Both halves pass, so it moves.
+  live = withClean(); draft = withClean();
+  draft.triggeredEvents.find((e) => e.id === 'ev2').date = '2026-12-16';
+  x = await publishDraft(live, draft);
+  t('move: an event the rules pass moves to its new date, once', JSON.stringify(evAt(x.now, 'ev2')) === JSON.stringify(['2026-12-16']) && !x.pp.store.proposals.ed1);
+
+  // A deletion is still a deletion, even of a post the rules would refuse today.
+  live = liveBoard(); draft = liveBoard();
+  draft.triggeredEvents = draft.triggeredEvents.filter((e) => e.id !== 'ev1');
+  x = await publishDraft(live, draft);
+  t('deletion: an event the editor deleted leaves live', evAt(x.now, 'ev1').length === 0 && !x.pp.store.proposals.ed1);
+
+  // A lane post moved to another lane, refused there: it stays where it was.
+  live = liveBoard(); draft = liveBoard();
+  draft.lanes.water.posts.push(draft.lanes.consulting.posts.pop());
+  x = await publishDraft(live, draft);
+  t('held move: a lane post moved to a lane where the rules refuse it stays in its old lane', JSON.stringify(laneOf(x.now, 'c1')) === JSON.stringify(['consulting']));
+  t('held move: the lane move is held in the editor\'s draft', !!x.pp.store.proposals.ed1 && JSON.stringify(laneOf(x.pp.store.proposals.ed1.state, 'c1')) === JSON.stringify(['water']));
+
+  // A lane post moved, with its tags made right for the new lane: it moves.
+  live = liveBoard(); draft = liveBoard();
+  const w = draft.lanes.water.posts.pop();
+  w.note = WATER_BODY.replace('relined the trunk main under the river crossing', 'pulled new fiber under the river crossing') + '#UtilitiesOne #Wireline';
+  draft.lanes.wireline.posts.push(w);
+  x = await publishDraft(live, draft);
+  t('move: a lane post the rules pass in its new lane moves there', JSON.stringify(laneOf(x.now, 'w1')) === JSON.stringify(['wireline']));
+
+  // Only the same kind of post can be a move. An event deleted while a lane post that happens to
+  // carry the same id is held is a deletion, and goes through.
+  live = liveBoard(); draft = liveBoard();
+  draft.triggeredEvents = draft.triggeredEvents.filter((e) => e.id !== 'ev1');
+  draft.lanes.water.posts.push(lanePost('ev1', WATER_DAY, CONSULTING_LANE));
+  x = await publishDraft(live, draft);
+  t('a deleted event is not kept back by a held lane post that shares its id', evAt(x.now, 'ev1').length === 0);
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

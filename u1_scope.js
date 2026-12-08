@@ -257,15 +257,44 @@
     return out;
   }
 
+  /* A move is two changes: the post leaves one key and arrives at another. An
+     event's key carries its date and a lane post's key carries its lane, so
+     moving either is a removal plus an addition under the same id. When the
+     addition is held, the removal has to wait with it (2026-12-08). Until then
+     the removal went through on its own and the post left live altogether, so
+     an event moved to a date with a problem on it disappeared from the calendar.
+     Returns the keys of the removals that wait. Only a stored id counts as the
+     same post; an event without one is keyed by position, which proves nothing. */
+  function heldMoves(changes, passKeys) {
+    var passed = function (k) { return !!passKeys && !!(passKeys.has ? passKeys.has(k) : passKeys[k]); };
+    var idOf = function (c, u) { return (u && u.obj && u.obj.id) ? c.kind + '|' + u.obj.id : null; };
+    var waiting = {};
+    changes.forEach(function (c) {
+      if (c.removed || passed(c.key)) return;
+      var id = idOf(c, c.candidate);
+      if (id) waiting[id] = 1;
+    });
+    var out = {};
+    changes.forEach(function (c) {
+      if (!c.removed) return;
+      var id = idOf(c, c.live);
+      if (id && waiting[id]) out[c.key] = 1;
+    });
+    return out;
+  }
+
   /* Rebuilds a state that starts from `live` and applies ONLY the changes
      whose key is in `passKeys` (a Set or plain object of keys). Removals pass
-     through unconditionally: taking something down is never a brand risk. */
+     through unconditionally, since taking something down is never a brand
+     risk, except the old half of a move whose new half is held. */
   function applySelectedChanges(live, changes, passKeys) {
     var out = fbCloneLike(live);
+    var waits = heldMoves(changes, passKeys);
     if (!out.slotOverrides) out.slotOverrides = {};
     if (!out.triggeredEvents) out.triggeredEvents = [];
     if (!out.lanes) out.lanes = {};
     changes.forEach(function (c) {
+      if (waits[c.key]) return;
       var allowed = c.removed || (passKeys && (passKeys.has ? passKeys.has(c.key) : passKeys[c.key]));
       if (!allowed) return;
       if (c.kind === 'sched') {
@@ -291,6 +320,6 @@
   root.U1Scope = { resolve: resolve, buildBaseline: buildBaseline, applyScope: applyScope,
                    canSubmit: canSubmit, postsFrom: postsFrom, fingerprint: fingerprint,
                    laneKey: laneKey, laneFingerprint: laneFingerprint,
-                   diffAgainstLive: diffAgainstLive, applySelectedChanges: applySelectedChanges,
+                   diffAgainstLive: diffAgainstLive, applySelectedChanges: applySelectedChanges, heldMoves: heldMoves,
                    conflictsAgainstLive: conflictsAgainstLive };
 })(typeof window !== 'undefined' ? window : globalThis);

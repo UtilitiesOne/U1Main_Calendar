@@ -456,5 +456,38 @@ service cloud.firestore {
 
       allow delete: if isOwnerEmail();
     }
-  }
+  
+    // ---- Candidate screening table (ADDED 2026-09-25) ----
+    // Built on the LIVE ruleset pulled 2026-09-25 (released 2026-09-09, 24409 bytes),
+    // because no repo copy carried the promo blocks. Public read and write by the
+    // owner's decision [SOURCE: user 2026-09-25, "make it public"]. Anyone with the
+    // link can add and edit a row. The schema is closed to the six columns plus
+    // order and ts, each capped, so the collection holds nothing else. Deletes are
+    // open too, by the owner's decision [SOURCE: user 2026-09-25, "yes add a delete
+    // option" after being told anyone could delete]. outcome (ADDED 2026-09-25) holds the
+    // multi-sentence call outcome notes; optional, because rows exist without it.
+    match /candidates/{id} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasOnly(
+                                 ['name','cv','linkedin','feel','call','comments','outcome','order','ts'])
+                            && (!('outcome' in request.resource.data)
+                                || (request.resource.data.outcome is string
+                                    && request.resource.data.outcome.size() <= 5000))
+                            && request.resource.data.name is string
+                            && request.resource.data.name.size() <= 120
+                            && request.resource.data.cv is string
+                            && request.resource.data.cv.size() <= 200
+                            && request.resource.data.linkedin is string
+                            && request.resource.data.linkedin.size() <= 1000
+                            && request.resource.data.feel is string
+                            && request.resource.data.feel.size() <= 2000
+                            && request.resource.data.call is string
+                            && request.resource.data.call.size() <= 40
+                            && request.resource.data.comments is string
+                            && request.resource.data.comments.size() <= 2000
+                            && request.resource.data.order is number
+                            && request.resource.data.ts == request.time;
+      allow delete: if true;
+    }
+}
 }

@@ -179,6 +179,9 @@ service cloud.firestore {
 
       // Editor: full rewrite of their own auto review only (the gate replacing its
       // own findings, or ticking items done). Owner may update anything.
+      // Safety read (2026-12-09, Alex): an editor may tick their own safety list.
+      // A tick writes only `items`, so that is all they may change: never who it
+      // is for, which reviewer wrote it, or its counts. The list is advisory.
       allow update: if request.auth != null
                     && (
                          request.auth.token.email == "wakroz@gmail.com"
@@ -186,6 +189,9 @@ service cloud.firestore {
                              && resource.data.reviewer == "auto"
                              && request.resource.data.reviewer == "auto"
                              && request.resource.data.toUid == request.auth.uid)
+                         || (resource.data.toUid == request.auth.uid
+                             && resource.data.reviewer == "safety"
+                             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items']))
                        );
 
       allow delete: if request.auth != null

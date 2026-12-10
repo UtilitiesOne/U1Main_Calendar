@@ -226,14 +226,20 @@
           esc(oldBookNote(r.reviewer, order, !!STATE.drafts[r.toUid], STATE.draftsLoaded)) + '</div>';
       }
       if (isStale(r.at, STATE.proposals[r.toUid])) {
-        staleNote += '<div class="u1rp-stale">' + (r.toUid === myUid
+        // The safety read is not refreshed by a submit: it reads new visuals by
+        // itself on Alex's machine, so it says that instead (2026-12-09).
+        staleNote += '<div class="u1rp-stale">' + (r.reviewer === 'safety'
+          ? 'There are saved changes since this safety read ran. It reads new and changed visuals by itself, so this list updates on its own.'
+          : r.toUid === myUid
           ? 'You have saved changes since this check ran, so some items below may already be fixed. Submit again for a fresh list.'
           : 'This editor has saved changes since this check ran, so some items may already be fixed.') + '</div>';
       }
       var total = (r.items || []).reduce(function (n, g) { return n + ((g.findings || []).length); }, 0);
       if (!total) {
         return '<div class="u1rp-rev">' + head + staleNote +
-          '<div class="u1rp-ok">Nothing to fix. The last check found no issues.</div></div>';
+          '<div class="u1rp-ok">' + (r.reviewer === 'safety'
+            ? 'The safety read found nothing to look at in the new visuals.'
+            : 'Nothing to fix. The last check found no issues.') + '</div></div>';
       }
       var groups = (r.items || []).map(function (g, gi) {
         var fs = (g.findings || []).map(function (f, fi) {

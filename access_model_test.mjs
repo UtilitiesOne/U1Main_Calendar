@@ -127,6 +127,8 @@ t('structural: the roles document is not world-writable',
 // Asserted as a decision, not an oversight: leadership opens this board without
 // signing in and a login wall was rejected as friction. If someone closes this,
 // it should be because they meant to, and this line should fail loudly first.
+t('structural: an editor may change only the items of their own safety list',
+  /resource\.data\.reviewer == "safety"[\s\S]{0,120}affectedKeys\(\)\.hasOnly\(\['items'\]\)/.test(RULES_SRC));
 t('structural: reading the calendar is still open, which is the decision',
   /match \/calendar\/live[\s\S]{0,200}?allow read: if true/.test(RULES_SRC));
 
@@ -152,6 +154,13 @@ const UNIT_CRIS    = DB + '/proposals/cris1/units/sched|2026-09-10';
 const UNIT_STRANGE = DB + '/proposals/strange1/units/sched|2026-09-10';
 const UNIT_GONE    = DB + '/proposals/gone1/units/sched|2026-09-10';
 const UNITDOC = { key: 'sched|2026-09-10', kind: 'sched', action: 'upsert', obj: { note: 'x' } };
+
+const finding = (done) => ({ level: 'ADVISE', rule: 'Safety read C01', change: 'Check the tie-off.', done });
+const SAFETY = { toUid: 'cris1', toEmail: REAL_EDITORS[0], reviewer: 'safety', counts: { advise: 1 },
+  items: [{ date: '2026-12-10', theme: 'U1 Main', findings: [finding(false)] }] };
+const SAFETY_TICKED = Object.assign({}, SAFETY, { items: [{ date: '2026-12-10', theme: 'U1 Main', findings: [finding(true)] }] });
+const AUTO = Object.assign({}, SAFETY, { reviewer: 'auto' });
+const AUTO_TICKED = Object.assign({}, SAFETY_TICKED, { reviewer: 'auto' });
 
 const cases = [
   ['a stranger who found the URL cannot create a proposal', 'DENY', STRANGER, DB + '/proposals/strange1', 'create', DRAFT],
@@ -183,12 +192,22 @@ const cases = [
   ['an editor cannot delete another editor unit', 'DENY', EDITOR, UNIT_GONE, 'delete', null],
   // The newest editor. A name on the list means nothing until a write is allowed.
   ['the most recently added editor can actually propose', 'ALLOW', NEWEST, DB + '/proposals/new1', 'create', DRAFT],
-  ['and write their own units', 'ALLOW', NEWEST, DB + '/proposals/new1/units/sched|2026-09-10', 'create', UNITDOC]
+  ['and write their own units', 'ALLOW', NEWEST, DB + '/proposals/new1/units/sched|2026-09-10', 'create', UNITDOC],
+  // --- the safety read (2026-12-09): an editor ticks their own list, and that is all ---
+  ['an editor ticks a finding on their own safety list', 'ALLOW', EDITOR, DB + '/reviews/safety_cris1', 'update', SAFETY_TICKED, SAFETY],
+  ['but cannot change who the safety list is for', 'DENY', EDITOR, DB + '/reviews/safety_cris1', 'update', Object.assign({}, SAFETY_TICKED, { toUid: 'strange1' }), SAFETY],
+  ['or turn it into a brand gate list', 'DENY', EDITOR, DB + '/reviews/safety_cris1', 'update', Object.assign({}, SAFETY_TICKED, { reviewer: 'auto' }), SAFETY],
+  ['or change its counts', 'DENY', EDITOR, DB + '/reviews/safety_cris1', 'update', Object.assign({}, SAFETY_TICKED, { counts: { advise: 0 } }), SAFETY],
+  ["an editor cannot tick another editor's safety list", 'DENY', NEWEST, DB + '/reviews/safety_cris1', 'update', SAFETY_TICKED, SAFETY],
+  ['a stranger cannot touch a safety list', 'DENY', STRANGER, DB + '/reviews/safety_cris1', 'update', SAFETY_TICKED, SAFETY],
+  ['an editor still ticks their own brand gate list', 'ALLOW', EDITOR, DB + '/reviews/auto_cris1', 'update', AUTO_TICKED, AUTO],
+  ['the owner writes a safety list, which is how the runner writes', 'ALLOW', OWNER, DB + '/reviews/safety_cris1', 'update', SAFETY_TICKED, SAFETY]
 ];
 
-const testCases = cases.map(([, expectation, auth, path, method, data]) => ({
+const testCases = cases.map(([, expectation, auth, path, method, data, existing]) => ({
   expectation,
   request: { auth, path, method, ...(data ? { resource: { data } } : {}) },
+  ...(existing ? { resource: { data: existing } } : {}),
   functionMocks: mocks
 }));
 

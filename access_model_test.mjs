@@ -201,7 +201,10 @@ const cases = [
   ["an editor cannot tick another editor's safety list", 'DENY', NEWEST, DB + '/reviews/safety_cris1', 'update', SAFETY_TICKED, SAFETY],
   ['a stranger cannot touch a safety list', 'DENY', STRANGER, DB + '/reviews/safety_cris1', 'update', SAFETY_TICKED, SAFETY],
   ['an editor still ticks their own brand gate list', 'ALLOW', EDITOR, DB + '/reviews/auto_cris1', 'update', AUTO_TICKED, AUTO],
-  ['the owner writes a safety list, which is how the runner writes', 'ALLOW', OWNER, DB + '/reviews/safety_cris1', 'update', SAFETY_TICKED, SAFETY]
+  ['an editor cannot replace the list with something that is not a list', 'DENY', EDITOR, DB + '/reviews/safety_cris1', 'update', Object.assign({}, SAFETY, { items: 'gone' }), SAFETY],
+  // The runner writes over REST as the owner's Google login, which IAM authorises and these rules
+  // do not see. This case is the owner editing a safety list from the page.
+  ['the owner can edit a safety list from the page', 'ALLOW', OWNER, DB + '/reviews/safety_cris1', 'update', SAFETY_TICKED, SAFETY]
 ];
 
 const testCases = cases.map(([, expectation, auth, path, method, data, existing]) => ({

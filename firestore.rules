@@ -191,7 +191,8 @@ service cloud.firestore {
                              && request.resource.data.toUid == request.auth.uid)
                          || (resource.data.toUid == request.auth.uid
                              && resource.data.reviewer == "safety"
-                             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items']))
+                             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items'])
+                             && request.resource.data.items is list)
                        );
 
       allow delete: if request.auth != null

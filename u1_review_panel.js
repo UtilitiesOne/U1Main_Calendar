@@ -229,7 +229,7 @@
         // The safety read is not refreshed by a submit: it reads new visuals by
         // itself on Alex's machine, so it says that instead (2026-12-09).
         staleNote += '<div class="u1rp-stale">' + (r.reviewer === 'safety'
-          ? 'There are saved changes since this safety read ran. It reads new and changed visuals by itself, so this list updates on its own.'
+          ? 'There are saved changes since this safety read ran. The safety read checks new and changed visuals automatically, so this list will update.'
           : r.toUid === myUid
           ? 'You have saved changes since this check ran, so some items below may already be fixed. Submit again for a fresh list.'
           : 'This editor has saved changes since this check ran, so some items may already be fixed.') + '</div>';

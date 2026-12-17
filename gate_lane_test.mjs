@@ -65,6 +65,33 @@ r = run({ ...laneMeta, text: 'Good work by the team. ' + SIG + ' #UtilitiesOne',
 t('lane: missing-tag fix still offers both forms on a short-tag lane',
   r.some(i => i.rule === 'Division tag missing' && i.change === 'Add #Water (or #UtilitiesOneWater).'));
 
+// Another division's tag on a lane post (2026-12-17): the advice names that tag and gives both ways
+// out, because such a post is more likely filed in the wrong lane than missing its tag. The real case:
+// a Fulfillment recognition tagged #Fulfillment, filed in the Power Delivery lane on 2026-12-15.
+const pdMeta = { laneId: 'powerdelivery', laneName: 'Power Delivery', laneTag: '#PowerDelivery' };
+const WRONG = (tag) => 'This post carries ' + tag + ", another division's tag, so it may be in the wrong lane. " +
+  "If this post belongs to that division, copy its text, delete it here, and add it again in that division's lane. " +
+  'If it belongs here, add #PowerDelivery (or #UtilitiesOnePowerDelivery).';
+const REC = 'Congratulations to our project manager on the recognition. ' + SIG;
+r = run({ ...pdMeta, text: REC + ' #Fulfillment #UtilitiesOne #Overdeliver', trustLine: 'x', tagline: '', image: IMG });
+t("wrong lane: another division's tag still blocks, once", levels(r, 'Division tag missing').join() === 'BLOCK');
+t('wrong lane: the advice names the tag and gives both ways out',
+  r.some(i => i.rule === 'Division tag missing' && i.change === WRONG('#Fulfillment')));
+r = run({ ...pdMeta, text: REC + ' #UtilitiesOne #UtilitiesOneFulfillment', trustLine: 'x', tagline: '', image: IMG });
+t("wrong lane: the long form of another division's tag is named as written",
+  r.some(i => i.rule === 'Division tag missing' && i.change === WRONG('#UtilitiesOneFulfillment')));
+r = run({ ...pdMeta, text: REC + ' #UtilitiesOne #UtilitiesOneEngineering', trustLine: 'x', tagline: '', image: IMG });
+t('wrong lane: #UtilitiesOneEngineering, listed as a division tag in that form, is named too',
+  r.some(i => i.rule === 'Division tag missing' && i.change === WRONG('#UtilitiesOneEngineering')));
+r = run({ ...pdMeta, text: REC + ' #UtilitiesOne #GridHardening', trustLine: 'x', tagline: '', image: IMG });
+t("wrong lane: with no division tag at all, the advice is today's, word for word",
+  r.some(i => i.rule === 'Division tag missing' && i.change === 'Add #PowerDelivery (or #UtilitiesOnePowerDelivery).'));
+r = run({ ...pdMeta, text: REC + ' #UtilitiesOne', trustLine: 'x', tagline: '', image: IMG });
+t("wrong lane: the parent tag alone is never read as a division's tag",
+  r.some(i => i.rule === 'Division tag missing' && i.change === 'Add #PowerDelivery (or #UtilitiesOnePowerDelivery).'));
+r = run({ ...pdMeta, text: REC + ' #UtilitiesOne #PowerDelivery #Fulfillment', trustLine: 'x', tagline: '', image: IMG });
+t("wrong lane: a post with its own tag and another division's passes as before", !has(r, 'Division tag missing'));
+
 // Engineering lane (2026-11-23): Consulting renamed in place, as its LinkedIn page was. The lane id stays
 // 'consulting'. Until 2026-12-02 #Engineering was a banned generic and the tag was the page's full
 // name; Alex lifted the ban that day, so the lane tags the way the other seven do and the long form

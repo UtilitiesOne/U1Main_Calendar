@@ -310,9 +310,24 @@
       })) {
         // A lane whose tag is already the #UtilitiesOne form has no second form to offer.
         var longForm = /^#UtilitiesOne/i.test(post.laneTag) ? '' : ' (or #UtilitiesOne' + post.laneTag.slice(1) + ')';
+        // Another division's tag on the post (either form) usually means the post was filed in the
+        // wrong lane, and "Add <this lane's tag>" would then publish it on the wrong page. On
+        // 2026-12-15 a Fulfillment recognition tagged #Fulfillment sat in the Power Delivery lane and
+        // the advice said to add #PowerDelivery (Alex, 2026-12-17: say both ways out instead).
+        var other = null;
+        tags.some(function (t) {
+          var m = /^#UtilitiesOne(\w+)$/i.exec(t);
+          var short = m ? '#' + m[1] : t;
+          if (inListI(short, TAX.division) || inListI(t, TAX.division)) { other = t; return true; }
+          return false;
+        });
         out.push(item('BLOCK', 'Division tag missing',
           'A ' + (post.laneName || 'division') + ' lane post carries its own division tag.',
-          'Add ' + post.laneTag + longForm + '.'));
+          other
+            ? 'This post carries ' + other + ", another division's tag, so it may be in the wrong lane. " +
+              "If this post belongs to that division, copy its text, delete it here, and add it again in that division's lane. " +
+              'If it belongs here, add ' + post.laneTag + longForm + '.'
+            : 'Add ' + post.laneTag + longForm + '.'));
       }
       var lineTags = tags.filter(function (t) { return inListI(t, TAX.brandLine); });
       if (lineTags.length) {

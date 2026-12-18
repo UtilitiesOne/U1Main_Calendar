@@ -8,7 +8,7 @@
        Firestore endpoint is a separate host that no robots directive here can
        reach. Read access is open by decision, 2026-08-31. -->
   <meta name="robots" content="noindex, nofollow, noarchive" />
-<title>U1 Posting Calendar · 6-month operational planner</title>
+<title>U1 Posting Calendar · 8-month operational planner</title>
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1130,7 +1130,7 @@ body.viewer-locked #spot2-uplift { pointer-events: none; opacity: .55; }
   <div class="brand">
     <div>
       <div class="product">U1 Posting Calendar</div>
-      <div class="name">6-month operational planner</div>
+      <div class="name" id="planner-name">8-month operational planner</div>
     </div>
     <div class="sub" id="cadence-meta">U1 Main · 3/wk · M/W/F</div>
     <a href="u1_utility_guidance.html" style="display:inline-block; margin-top:6px; font-size:12px; color:#ffffff; text-decoration:none; border:1px solid rgba(255,255,255,0.45); padding:3px 10px; border-radius:6px;">Utility guidance · body-activation rule &rarr;</a>
@@ -1715,6 +1715,11 @@ function monthOffset(targetMonthIso, baseMonthIso) {
 const TODAY = startOfDay(BRAND_CONFIG.window.anchorDate);
 const WINDOW_END = addDays(TODAY, BRAND_CONFIG.window.days);
 const TODAY_MONTH_ISO = isoMonth(TODAY);
+// Calendar months the window spans, anchor month to its last day (8 for Jun to Jan).
+// The header, the tab title and the Theme view read it, so they stay right when the
+// window is extended (the header kept "6-month" after the window grew past 183 days,
+// 2026-12-18).
+const WINDOW_MONTHS = monthOffset(isoMonth(addDays(WINDOW_END, -1)), TODAY_MONTH_ISO) + 1;
 
 function currentMonthDate() {
   const mi = state.currentMonth || TODAY_MONTH_ISO;
@@ -2229,6 +2234,11 @@ function renderMonthGrid() {
   const divs = new Set();
   for (const s of slots) if (s.divisionId) divs.add(s.divisionId);
   document.getElementById('stat-divs').textContent = divs.size + ' / 8';
+  // The Day-90 tally and the theme distribution count the month on screen, so they
+  // redraw with the grid (2026-12-18). Until then only renderAll() drew them, and the
+  // month buttons, a jump to a post's month and a spotlight move left them on the
+  // month the page opened on.
+  renderStats();
 }
 
 // Returns the slot that WOULD be scheduled for this date if it were not
@@ -2386,7 +2396,7 @@ function renderThemeView() {
       : '<span class="behavior-pill">SCHEDULED</span>';
     html += `<div class="theme-section ${t.id} ${dim}">`;
     html += `<h2>${escapeHtml(t.name)} ${behaviorPill}</h2>`;
-    html += `<div class="tmeta"><span class="count">${tSlots.length}</span> in 6-month window · scope: <strong>${t.scope === 'cross' ? 'cross-divisional' : t.scope === 'company' ? 'company-wide' : 'divisional'}</strong> · tagline: ${t.tagline ? '<em>"' + escapeHtml(t.tagline) + '"</em>' : '<em>signature only</em>'} · U1 Way: ${t.u1Way ? 'yes' : 'no'}</div>
+    html += `<div class="tmeta"><span class="count">${tSlots.length}</span> in the ${WINDOW_MONTHS}-month window · scope: <strong>${t.scope === 'cross' ? 'cross-divisional' : t.scope === 'company' ? 'company-wide' : 'divisional'}</strong> · tagline: ${t.tagline ? '<em>"' + escapeHtml(t.tagline) + '"</em>' : '<em>signature only</em>'} · U1 Way: ${t.u1Way ? 'yes' : 'no'}</div>
       <div style="font-size: 12px; color: var(--ink-soft); margin-bottom: 12px; padding: 8px 10px; background: var(--panel-2); border-left: 3px solid var(--${t.id}); border-radius: 3px;"><strong>TRUST line in body:</strong> <em>"${escapeHtml(t.trustLine)}"</em></div>`;
     html += `<div class="tusage" style="font-size:12px; color:var(--ink-soft); margin:0 0 12px; padding:8px 10px; background:var(--panel-2); border-left:3px solid var(--${t.id}); border-radius:3px;"><strong>When to use:</strong> ${escapeHtml(THEME_USAGE[t.id] || '')}</div>`;
     if (tSlots.length === 0) {
@@ -4054,9 +4064,8 @@ function renderAll() {
     if (!state.lanes[l.id] || !Array.isArray(state.lanes[l.id].posts)) state.lanes[l.id] = { posts: [] };
   });
   if (!LANES.some(l => l.id === state.activeLane)) state.activeLane = 'parent';
-  renderStats();
   renderTriggeredList();
-  renderMonthGrid();
+  renderMonthGrid(); // draws the sidebar stats too
   renderThemeView();
   renderLaneTabs();
   if (state.view === 'lane') renderLaneView();
@@ -4069,6 +4078,9 @@ function renderAll() {
 let fb = { user: null, isOwner: false, isEditor: false, previewing: false, saveTimer: null };
 
 if (!state.currentMonth) state.currentMonth = TODAY_MONTH_ISO;
+// The planner's name carries the window's length in months (2026-12-18).
+document.getElementById('planner-name').textContent = WINDOW_MONTHS + '-month operational planner';
+document.title = 'U1 Posting Calendar · ' + WINDOW_MONTHS + '-month operational planner';
 populateDivisionSelects();
 renderThemeFilter();
 bindControls();

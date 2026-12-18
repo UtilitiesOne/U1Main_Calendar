@@ -2235,10 +2235,11 @@ function renderMonthGrid() {
   for (const s of slots) if (s.divisionId) divs.add(s.divisionId);
   document.getElementById('stat-divs').textContent = divs.size + ' / 8';
   // The Day-90 tally and the theme distribution count the month on screen, so they
-  // redraw with the grid (2026-12-18). Until then only renderAll() drew them, and every
-  // redraw that calls this function alone left them stale: the month buttons and a
-  // Theme view jump to a post's month (both kept the month the page opened on), the
-  // theme tickboxes, and a theme change or Revert to default in a post's drawer.
+  // redraw with the grid (2026-12-18). Until then only renderAll() drew them, so the
+  // redraws that call this function alone left them stale: the month buttons and a
+  // Theme view jump to a post's month (both kept the month the page opened on), and a
+  // theme change or Revert to default in a post's drawer. The theme tickboxes redraw
+  // through here too, but the sidebar counts every post whatever is ticked.
   renderStats();
 }
 

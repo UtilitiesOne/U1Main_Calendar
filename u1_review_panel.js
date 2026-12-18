@@ -8,7 +8,7 @@
   var STATE = { reviews: [], open: false, unsub: null, status: 'starting', error: null,
                 lastUpdate: 0, retryDelay: 0, retryTimer: null,
                 proposals: {}, punsub: null, drafts: {}, draftsLoaded: false };
-  var PANEL_VERSION = "4.7";
+  var PANEL_VERSION = "4.8";
 
   // The app declares `let fb = {...}` at script top level. A top-level `let` is a global
   // LEXICAL binding, not a property of window, so `window.fb` is undefined forever and
@@ -39,6 +39,8 @@
     '.u1rp-f{display:flex;gap:8px;align-items:flex-start;padding:7px 0;font-size:12.5px;line-height:1.5}',
     '.u1rp-f input{margin-top:3px;flex:0 0 auto}',
     '.u1rp-f.done{opacity:.45;text-decoration:line-through}',
+    // A row with no tick box starts where a boxed row's text does (measured in Chromium, 2026-12-18).
+    '.u1rp-wait{padding-left:28px}',
     '.u1rp-lvl{font-size:9px;font-weight:700;border-radius:3px;padding:2px 5px;margin-right:5px}',
     '.u1rp-BLOCK{background:#fdeaea;color:#b3261e}',
     '.u1rp-ADVISE{background:#fff3e0;color:#9a5b00}',
@@ -74,7 +76,9 @@
       // again: the first version dimmed it and still counted it in red.
       if (r.reviewer === 'auto' && rulesOrder(r.rulesVersion) < 0) return;
       (r.items || []).forEach(function (g) {
-        (g.findings || []).forEach(function (f) { if (!f.done) n++; });
+        // A waiting safety item (tick: false) has nothing to look at yet, so it is
+        // not something to fix (Alex, 2026-12-18).
+        (g.findings || []).forEach(function (f) { if (!f.done && f.tick !== false) n++; });
       });
     });
     return n;
@@ -229,7 +233,7 @@
         // The safety read is not refreshed by a submit: it reads new visuals by
         // itself on Alex's machine, so it says that instead (2026-12-09).
         staleNote += '<div class="u1rp-stale">' + (r.reviewer === 'safety'
-          ? 'There are saved changes since this safety read ran. The safety read checks new and changed visuals automatically, so this list will update.'
+          ? 'There are saved changes since this safety read ran. The safety read checks new and changed visuals automatically, so this list updates by itself and you do not need to re-run it.'
           : r.toUid === myUid
           ? 'You have saved changes since this check ran, so some items below may already be fixed. Submit again for a fresh list.'
           : 'This editor has saved changes since this check ran, so some items may already be fixed.') + '</div>';
@@ -243,6 +247,13 @@
       }
       var groups = (r.items || []).map(function (g, gi) {
         var fs = (g.findings || []).map(function (f, fi) {
+          // The safety read marks an item it has not checked yet with tick: false
+          // ("not run yet", "not finished"): there is nothing to look at, so there
+          // is no box to tick (Alex, 2026-12-18).
+          if (f.tick === false) {
+            return '<div class="u1rp-f u1rp-wait"><span><span class="u1rp-lvl u1rp-' + esc(f.level) + '">' + esc(f.level) + '</span>' +
+              '<b>' + esc(f.rule) + '.</b> ' + esc(f.change) + '</span></div>';
+          }
           return '<label class="u1rp-f' + (f.done ? ' done' : '') + '">' +
             '<input type="checkbox" data-r="' + ri + '" data-g="' + gi + '" data-f="' + fi + '"' +
             (f.done ? ' checked' : '') + '>' +
